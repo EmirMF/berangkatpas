@@ -2,7 +2,7 @@
 
 BerangkatPas menghitung kapan pengguna perlu berangkat agar tiba sesuai jadwal. Backend menerima jadwal sekali jalan atau berulang, mengambil estimasi rute dan prakiraan hujan, lalu menambahkan cadangan waktu pribadi yang dikalibrasi dari waktu tiba aktual. Aplikasi mobile memakai hasilnya untuk menampilkan rekomendasi dan menjadwalkan notifikasi lokal.
 
-**Status:** microservice dan pengujian lokal sudah berjalan. URL publik `https://berangkatpas.stei.site` adalah target deployment; ketersediaannya di STB belum dinyatakan terverifikasi. Integrasi dengan API dua kelompok lain masih menunggu kesepakatan endpoint. Kode frontend akan berada di [`mobile/`](mobile/).
+**Status** — Microservice inti tersedia di `https://tubesenamsks.stei.site` dan layanan integrasi Tugas 3 tersedia di [`integration-service/`](integration-service/) (menggabungkan BerangkatPas + CuliNear + StepSafe). Panduan implementasi mobile berada di [`INTEGRATION_HANDOFF.md`](INTEGRATION_HANDOFF.md) dan kode mobile di [`mobile/`](mobile/). [Swagger API](https://tubesenamsks.stei.site/api/docs/)
 
 ## Arsitektur
 
@@ -126,6 +126,18 @@ Motor menggunakan profil rute mobil sebagai **perkiraan** (`estimate=car_profile
 
 Pencarian Nominatim dibatasi area percontohan Bandung dan dilakukan setelah tindakan pengguna, bukan autocomplete per ketikan. Tampilkan atribusi OpenStreetMap, OSRM, Nominatim, dan Open-Meteo di aplikasi.
 
+## Integrasi lintas kelompok (Tugas 3)
+
+Sesuai arsitektur target Tugas Besar TST × PWAM (Slide 11), layanan integrasi berada di luar STB pada folder [`integration-service/`](integration-service/) (siap deploy ke Vercel maupun VPS/Docker). Aplikasi mobile cukup memanggil satu base URL menuju layanan integrasi; seluruh endpoint inti `/api/v1/*` diteruskan secara transparan ke STB, sedangkan endpoint gabungan berada di `/api/v1/integration/*`.
+
+| Mitra | Base URL | Endpoint yang Dikonsumsi | Auth & Rate Limit | Cache & Fallback | Atribusi & Kontak |
+| --- | --- | --- | --- | --- | --- |
+| **CuliNear** (K02 The Deadliners) | `https://thedeadliners.stei.site/api` | `GET /api/health`, `/api/partner/tempat`, `/api/partner/tempat/{id}`, `/api/partner/hidangan`, `/api/partner/ulasan` | Header `X-API-Key` di `.env` server; 10 req/dtk per kunci (burst 20) | Timeout 8 dtk; cache 10–12 mnt + stale fallback; degradasi parsial saat 5xx/530 | `Data kuliner: CuliNear (K02 The Deadliners)` · Tiara Clianta Andiwi (18224078) & Salsabila Shofiyah (18224088) · `github.com/SalsabilaShofiyah/culinear` |
+| **StepSafe** (K01) | `https://stepsafe.stei.fun/api` | `GET /api/health`, `/api/walkability`, `/api/insights`, `/api/reports?status=verified` | Header `X-API-Key` di `.env` server; 10 req/dtk per IP (burst 20, balas 429) | Timeout 6 dtk; cache grid 12 mnt + stale fallback; info khusus saat `verified_report_count = 0` | `Walkability & trotoar: StepSafe (K01)` & `Cuaca & AQI: Open-Meteo` · Evan Nathanael Tanuri (18224019) & Satria Guna Darma (18224011) · `github.com/evantanuri/StepSafe` |
+
+Detail kontrak layanan integrasi ada di [`integration-service/openapi.yaml`](integration-service/openapi.yaml), panduan operasional & deployment di [`integration-service/README.txt`](integration-service/README.txt), dan panduan implementasi sisi React Native di [`INTEGRATION_HANDOFF.md`](INTEGRATION_HANDOFF.md).
+
 ## Pengujian
 
-`npm test` menjalankan tes domain, migrasi, autentikasi, kepemilikan data, penyedia eksternal, manifest, API mitra, dan kontrak OpenAPI. Pada pemeriksaan lokal terakhir, **18 tes lulus**; `docker compose config --quiet` juga valid. Deployment STB, URL publik, akun uji, dan integrasi dua API kelompok lain masih perlu diverifikasi saat tersedia.
+- **Backend inti (STB):** `npm test` menjalankan tes domain, migrasi, autentikasi, kepemilikan data, penyedia eksternal, manifest, API mitra, dan kontrak OpenAPI.
+- **Layanan integrasi (Tugas 3):** `cd integration-service && npm test` menjalankan tes aturan domain (jarak Haversine, jam buka–tutup, saran walkability), transparent proxy ke STB, orkestrasi 3 layanan, cache/stale fallback, dan ketahanan gangguan saat mitra offline.
