@@ -1,6 +1,6 @@
 # Kontrak frontend BerangkatPas
 
-Backend berjalan di `https://berangkatpas.stei.site` setelah deploy STB. Untuk pengembangan laptop, gunakan `http://localhost:8080` pada browser di laptop yang sama. Perangkat fisik tidak dapat memakai alamat `localhost` laptop; gunakan URL HTTPS STB ketika tersedia. Daftar endpoint interaktif: `/api/docs`.
+Backend publik berjalan di `https://tubesenamsks.stei.site`. Aplikasi mobile menambahkan path `/api/v1/...` saat membuat request. Untuk pengembangan di laptop, backend Docker Compose tersedia di `http://localhost:8080`. Gunakan URL HTTPS publik atau alamat backend yang dapat dijangkau perangkat saat menguji di ponsel. [Swagger API](https://tubesenamsks.stei.site/api/docs/)
 
 ## Sesi dan header
 

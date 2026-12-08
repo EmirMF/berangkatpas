@@ -1,0 +1,215 @@
+openapi: 3.0.3
+info:
+  title: BerangkatPas Integration Service API
+  version: 1.0.0
+  description: >
+    Layanan integrasi Tugas 3 (II3160 TST x II3140 PWAM) yang berfungsi sebagai satu pintu masuk (single-entrypoint gateway)
+    bagi aplikasi mobile BerangkatPas untuk mengakses microservice inti di STB sekaligus mengagregasi dua layanan kelompok mitra:
+    CuliNear (K02 The Deadliners) dan StepSafe (K01).
+servers:
+  - url: /
+    description: Host aktif (Vercel / VPS / Lokal)
+  - url: http://localhost:4000
+    description: Pengembangan lokal
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT pengguna dari BerangkatPas Core (/api/v1/auth/login)
+  schemas:
+    SourceStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [available, stale, unavailable]
+        cached:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+    Advisory:
+      type: object
+      properties:
+        level:
+          type: string
+          enum: [info, warn, danger]
+        code:
+          type: string
+        message:
+          type: string
+    CulinaryPlace:
+      type: object
+      properties:
+        id: { type: string }
+        nama: { type: string }
+        jenis: { type: string, nullable: true, enum: [Tradisional, Legendaris, Viral, null] }
+        kota: { type: string, nullable: true }
+        alamat: { type: string }
+        lat: { type: number, nullable: true }
+        lng: { type: number, nullable: true }
+        jamBuka: { type: string, nullable: true, example: '07:00' }
+        jamTutup: { type: string, nullable: true, example: '20:00' }
+        fasilitasUmum: { type: array, items: { type: string } }
+        fasilitasKhusus: { type: array, items: { type: string } }
+        cerita: { type: string }
+        gambar: { type: string, nullable: true }
+        statusKurasi: { type: string }
+        distanceMeters: { type: integer, nullable: true }
+    Walkability:
+      type: object
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        radiusM: { type: integer }
+        score: { type: integer, nullable: true }
+        label: { type: string, nullable: true }
+        verifiedReportCount: { type: integer }
+        disabilityBarrierCount: { type: integer }
+        hasReports: { type: boolean }
+        noReportsMessage: { type: string, nullable: true }
+        environment:
+          type: object
+          nullable: true
+          properties:
+            temperatureC: { type: number, nullable: true }
+            rainMm: { type: number, nullable: true }
+            europeanAqi: { type: number, nullable: true }
+            pm25: { type: number, nullable: true }
+            source: { type: string }
+            isFallback: { type: boolean }
+    AreaInsights:
+      type: object
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        radiusM: { type: integer }
+        totalVerifiedReports: { type: integer }
+        disabilityBarrierRatio: { type: number }
+        dominantIssues:
+          type: array
+          items:
+            type: object
+            properties:
+              category: { type: string }
+              label: { type: string }
+              count: { type: integer }
+        walkabilityScore: { type: integer, nullable: true }
+        environment: { $ref: '#/components/schemas/Walkability/properties/environment' }
+    CulinaryPlanInput:
+      type: object
+      required: [placeId, origin, date, arrivalTime]
+      properties:
+        placeId: { type: string, example: a1b2c3d4e5f6g7h }
+        origin:
+          type: object
+          required: [lat, lng]
+          properties:
+            lat: { type: number, example: -6.8915 }
+            lng: { type: number, example: 107.6107 }
+            label: { type: string, example: Kampus ITB Ganesha }
+        date: { type: string, format: date, example: '2026-12-10' }
+        arrivalTime: { type: string, example: '12:00' }
+        mode: { type: string, enum: [walk, motorcycle, car], default: motorcycle }
+        radius: { type: integer, minimum: 50, maximum: 5000, default: 500 }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Status layanan integrasi (tambahkan ?deep=true untuk cek 3 upstream)
+      parameters:
+        - name: deep
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200': { description: Status layanan integrasi dan upstream }
+  /api/v1/integration/culinary/places:
+    get:
+      tags: [Integrasi Kuliner (CuliNear)]
+      summary: Daftar tempat makan terkurasi dari CuliNear (opsional filter & jarak)
+      parameters:
+        - { name: jenis, in: query, schema: { type: string, enum: [Tradisional, Legendaris, Viral] } }
+        - { name: fasilitas, in: query, schema: { type: string }, description: Contoh ramp, kursi_bayi, akses_kursi_roda, parkir, musala }
+        - { name: kota, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string }, description: Kata kunci nama tempat }
+        - { name: lat, in: query, schema: { type: number } }
+        - { name: lng, in: query, schema: { type: number } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, default: 30, maximum: 100 } }
+      responses:
+        '200': { description: Daftar tempat kuliner beserta status sumber dan atribusi }
+        '400': { description: Parameter query tidak valid }
+  /api/v1/integration/culinary/places/{id}:
+    get:
+      tags: [Integrasi Kuliner (CuliNear)]
+      summary: Detail tempat makan (CuliNear tempat, hidangan, ulasan) + walkability (StepSafe)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: radius, in: query, schema: { type: integer, minimum: 50, maximum: 5000, default: 500 } }
+      responses:
+        '200': { description: Detail gabungan CuliNear + StepSafe }
+        '400': { description: ID atau radius tidak valid }
+        '404': { description: Tempat makan tidak ditemukan }
+        '503': { description: CuliNear sedang tidak tersedia dan tidak ada cache }
+  /api/v1/integration/culinary/plan:
+    post:
+      tags: [Orkestrasi 3 Layanan]
+      summary: Rencana kunjungan kuliner gabungan (CuliNear + BerangkatPas STB + StepSafe)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CulinaryPlanInput' }
+      responses:
+        '200': { description: Hasil gabungan jam berangkat, status buka/tutup, walkability, dan schedulePrefill }
+        '400': { description: Payload tidak valid }
+        '404': { description: Tempat makan tidak ditemukan }
+        '503': { description: CuliNear tidak tersedia untuk membaca koordinat tujuan }
+  /api/v1/integration/area-context:
+    get:
+      tags: [Integrasi Konteks Area]
+      summary: Kondisi walkability & isu trotoar (StepSafe) + 3 kuliner terdekat (CuliNear)
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number }, example: -6.8915 }
+        - { name: lng, in: query, required: true, schema: { type: number }, example: 107.6107 }
+        - { name: radius, in: query, schema: { type: integer, minimum: 50, maximum: 5000, default: 500 } }
+        - { name: mode, in: query, schema: { type: string, enum: [walk, motorcycle, car] } }
+        - { name: maxDistance, in: query, schema: { type: integer, minimum: 50, maximum: 5000, default: 3000 } }
+      responses:
+        '200': { description: Konteks area gabungan (tetap 200 dengan status degradasi bila salah satu mitra mati) }
+        '400': { description: Koordinat atau radius tidak valid }
+  /api/v1/integration/schedules/{id}/detail:
+    get:
+      tags: [Orkestrasi 3 Layanan]
+      security: [{ BearerAuth: [] }]
+      summary: Detail jadwal terpadu 1-panggilan (STB schedule/recommendation/mode-comparison + StepSafe + CuliNear)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date }, example: '2026-12-10' }
+        - { name: radius, in: query, schema: { type: integer, minimum: 50, maximum: 5000, default: 500 } }
+      responses:
+        '200': { description: Detail jadwal BerangkatPas yang diperkaya konteks StepSafe dan kuliner terdekat CuliNear }
+        '400': { description: Parameter tanggal tidak valid }
+        '401': { description: Bearer JWT tidak ada atau tidak valid }
+        '404': { description: Jadwal tidak ditemukan }
+  /api/v1/{proxyPath}:
+    get:
+      tags: [Proxy BerangkatPas Core (STB)]
+      summary: Transparent proxy semua endpoint BerangkatPas Core (/api/v1/auth/*, /places/*, /schedules/*, /reminders/*, /recommendations/*, /history)
+      parameters:
+        - { name: proxyPath, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Respons diteruskan langsung dari STB BerangkatPas }
+        '502': { description: STB BerangkatPas tidak terjangkau }
+        '504': { description: STB BerangkatPas timeout }

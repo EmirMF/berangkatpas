@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "functions": {
+    "src/app.js": {
+      "includeFiles": "openapi.yaml",
+      "maxDuration": 30
+    }
+  }
+}

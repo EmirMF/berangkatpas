@@ -6,7 +6,7 @@ info:
 servers:
   - url: /
     description: Same host as Swagger UI
-  - url: https://berangkatpas.stei.site
+  - url: https://tubesenamsks.stei.site
   - url: http://localhost:8080
 components:
   securitySchemes:
