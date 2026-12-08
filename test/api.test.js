@@ -14,9 +14,9 @@ function mockFetch(url) {
     hourly: { time: ['2026-11-25T08:00'], precipitation_probability: [70] } }) });
   return Promise.resolve({ ok: true, json: async () => ({ code: 'Ok', routes: [{ duration: 1800 }] }) });
 }
-async function fixture(fetchImpl = mockFetch) {
+async function fixture(fetchImpl = mockFetch, configOverrides = {}) {
   const db = openDb(':memory:');
-  const server = createApp({ db, cfg, fetchImpl }).listen(0, '127.0.0.1');
+  const server = createApp({ db, cfg: { ...cfg, ...configOverrides }, fetchImpl }).listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   async function request(path, method = 'GET', body, headers = {}) {
@@ -102,6 +102,30 @@ test('weather outage degrades clearly; routing outage returns 503', async () => 
     assert.equal(r.status, 503);
   } finally { await routeFails.close(); }
 });
+
+test('empty weather update keeps a usable cached forecast', async () => {
+  let emptyForecast = false;
+  const f = await fixture(url => {
+    if (emptyForecast && String(url).includes('open-meteo')) {
+      return Response.json({ hourly: { time: ['2026-11-25T08:00'], precipitation_probability: [null] } });
+    }
+    return mockFetch(url);
+  });
+  try {
+    const a = await f.request('/api/v1/auth/register', 'POST', { email: 'weather-cache@example.com', password: 'password123' });
+    const h = { Authorization: `Bearer ${a.body.token}` };
+    const s = await f.request('/api/v1/schedules', 'POST', schedule, h);
+    const path = `/api/v1/schedules/${s.body.id}/recommendation?date=${schedule.date}`;
+    assert.equal((await f.request(path, 'GET', undefined, h)).body.rainProbability, 70);
+    f.db.prepare("UPDATE provider_cache SET fetched_at=? WHERE cache_key LIKE 'forecast:%'")
+      .run(Date.now() - 61 * 60_000);
+    emptyForecast = true;
+    const refreshed = await f.request(path, 'GET', undefined, h);
+    assert.equal(refreshed.body.rainProbability, 70);
+    assert.equal(refreshed.body.source.weather.stale, true);
+    assert.equal(refreshed.body.source.weather.unavailable, false);
+  } finally { await f.close(); }
+});
 test('Swagger UI and YAML contract are served', async () => {
   const f = await fixture();
   try {
@@ -139,15 +163,12 @@ test('refresh tokens rotate, can be revoked, and me returns the account', async 
   } finally { await f.close(); }
 });
 test('places are normalized, cached and restricted to Bandung', async () => {
-  let calls = 0;
+  const paths = [];
   const f = await fixture(url => {
-    if (String(url).includes('nominatim')) {
-      calls++;
-      const value = { display_name: 'Institut Teknologi Bandung, Bandung', lat: '-6.8915', lon: '107.6107' };
-      return Promise.resolve({ ok: true, json: async () => String(url).includes('/reverse') ? value : [value] });
-    }
-    return mockFetch(url);
-  });
+    paths.push(url.pathname);
+    const value = { display_name: 'Institut Teknologi Bandung, Bandung', lat: '-6.8915', lon: '107.6107' };
+    return Response.json(url.pathname.endsWith('/reverse') ? value : [value]);
+  }, { geocodingBaseUrl: 'https://geo.example/geocoder/' });
   try {
     const a = await f.request('/api/v1/auth/register', 'POST', { email: 'places@example.com', password: 'password123' });
     const h = { Authorization: `Bearer ${a.body.token}` };
@@ -156,19 +177,22 @@ test('places are normalized, cached and restricted to Bandung', async () => {
     assert.equal(first.body.items[0].lat, -6.8915);
     assert.match(first.body.attribution, /OpenStreetMap/);
     assert.equal((await f.request('/api/v1/places/search?q=ITB', 'GET', undefined, h)).status, 200);
-    assert.equal(calls, 1);
+    assert.deepEqual(paths, ['/geocoder/search']);
     const reverse = await f.request('/api/v1/places/reverse?lat=-6.8915&lng=107.6107', 'GET', undefined, h);
     assert.equal(reverse.body.place.label, 'Institut Teknologi Bandung, Bandung');
+    assert.deepEqual(paths, ['/geocoder/search', '/geocoder/reverse']);
     assert.equal((await f.request('/api/v1/places/reverse?lat=0&lng=0', 'GET', undefined, h)).status, 400);
     assert.equal((await f.request('/api/v1/places/search?q=a', 'GET', undefined, h)).status, 400);
   } finally { await f.close(); }
 });
-test('place provider outage returns 503 or a marked stale cache', async () => {
+test('place provider outage or invalid response returns 503 or a marked stale cache', async () => {
   let available = true;
   const f = await fixture(url => {
     if (String(url).includes('nominatim')) return available
       ? Promise.resolve({ ok: true, json: async () => [{ display_name: 'Kampus Bandung', lat: '-6.89', lon: '107.61' }] })
-      : Promise.reject(new Error('offline'));
+      : url.searchParams.get('q') === 'Gedung'
+        ? Response.json({ error: 'Unexpected provider response' })
+        : Promise.reject(new Error('offline'));
     return mockFetch(url);
   });
   try {
@@ -183,6 +207,7 @@ test('place provider outage returns 503 or a marked stale cache', async () => {
     assert.equal(stale.body.stale, true);
     const outage = await f.request('/api/v1/places/search?q=Gedung', 'GET', undefined, h);
     assert.equal(outage.status, 503);
+    assert.equal(outage.body.error.code, 'PLACE_UNAVAILABLE');
   } finally { await f.close(); }
 });
 test('manifest reuses unchanged recommendation and replaces it after forecast change', async () => {

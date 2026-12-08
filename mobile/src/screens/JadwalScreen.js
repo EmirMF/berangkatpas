@@ -149,14 +149,19 @@ export default function JadwalScreen({ navigation }) {
       setDoneKeys(done);
       const skip = new Set([...done, ...waiting.map((p) => `${p.scheduleId}|${p.date}`)]);
       setExtra(await fetchRecent(list, m.items, skip));
+    } catch {
+      setManifestFailed(true);
+      return;
+    }
+    try {
       const result = await syncReminders(api);
       if (!result.granted) setSyncNote('Izin notifikasi belum diberikan, pengingat tidak aktif.');
       else if (result.dropped) setSyncNote('Sebagian pengingat jauh ke depan belum dijadwalkan (batas perangkat).');
       else setSyncNote('');
-    } catch {
-      setManifestFailed(true);
+    } catch (error) {
+      setSyncNote(friendlyMessage(error));
     }
-  }, []);
+  }, [fetchRecent]);
 
   useFocusEffect(
     useCallback(() => {
