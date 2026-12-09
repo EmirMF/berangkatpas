@@ -3,6 +3,7 @@ import { toIsoWithOffset } from './time';
 export const READY_LEAD_MIN = 10;
 export const MISSED_GRACE_MIN = 30;
 export const TRIP_TIMEOUT_MIN = 30;
+export const CONFIRM_WINDOW_MIN = 24 * 60;
 export const ARRIVAL_PROMPT_DELAY_MIN = 5;
 
 const MIN = 60000;

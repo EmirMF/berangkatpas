@@ -17,7 +17,7 @@ import { weeklyRecap } from '../utils/recap';
 import { LinearGradient } from 'expo-linear-gradient';
 import { api, friendlyMessage } from '../services/ApiService';
 import { clockOf, formatDate, formatDelta, jakartaParts, toIsoWithOffset } from '../utils/time';
-import { MISSED_GRACE_MIN } from '../utils/trip';
+import { CONFIRM_WINDOW_MIN, MISSED_GRACE_MIN } from '../utils/trip';
 import { TAB_SPACE, dark, useStyles } from '../theme';
 import { HERO_GRADIENT, hairline, primaryShadow, softShadow } from '../theme/effects';
 
@@ -68,7 +68,13 @@ export default function RiwayatScreen() {
     setError('');
     const [h, sc] = await Promise.allSettled([api.getHistory(), api.listSchedules()]);
     setTrip(await getTrip());
-    setPending(await getPending());
+    const stored = await getPending();
+    const fresh = (p) => {
+      const at = new Date(p.arrivalAt || p.suggestedArrivedAt || p.departAt || p.startedAt).getTime();
+      return !at || Date.now() <= at + CONFIRM_WINDOW_MIN * 60000;
+    };
+    await Promise.all(stored.filter((p) => !fresh(p)).map((p) => removePending(p.scheduleId, p.date)));
+    setPending(stored.filter(fresh));
     if (h.status === 'rejected') setError(friendlyMessage(h.reason));
     else {
       setItems(h.value);
@@ -115,6 +121,7 @@ export default function RiwayatScreen() {
   const isTrip = (item) => Boolean(trip && trip.scheduleId === item.scheduleId && trip.date === item.occurrenceDate);
   const isPending = (item) => pending.some((x) => x.scheduleId === item.scheduleId && x.date === item.occurrenceDate);
   const isOver = (item) => Date.now() > new Date(item.arrivalAt).getTime() + MISSED_GRACE_MIN * 60000;
+  const inWindow = (item) => Date.now() <= new Date(item.arrivalAt).getTime() + CONFIRM_WINDOW_MIN * 60000;
 
   const { unconfirmed, done } = useMemo(() => {
     const at = (x) => new Date(x.departAt).getTime();
@@ -129,7 +136,7 @@ export default function RiwayatScreen() {
         departAt: p.departAt || p.startedAt,
         arrivalAt: p.arrivalAt || p.suggestedArrivedAt,
       }));
-    const list = [...items, ...synth].filter((item) => item.feedback || (!isTrip(item) && (isPending(item) || isOver(item))));
+    const list = [...items, ...synth].filter((item) => item.feedback || (!isTrip(item) && inWindow(item) && (isPending(item) || isOver(item))));
     return {
       unconfirmed: list.filter((x) => !x.feedback).sort(newest),
       done: list.filter((x) => x.feedback).sort(newest),
