@@ -31,17 +31,19 @@ export const hairline = (c) => (c === dark ? c.border : '#e3ebf5');
 export const washColors = (c) =>
   c === dark ? ['#10223d', c.bg] : ['#d4e8ff', '#e6f1fe', c.bg];
 
+export const warnText = (c) => (c === dark ? c.accent : '#8a5a00');
+
 export const modeTone = (c, mode) => {
   const isDark = c === dark;
   const map = {
     walk: { bg: c.primaryTint, fg: c.primaryText },
     motorcycle: { bg: c.secondaryTint, fg: c.secondaryText },
-    car: { bg: c.accentTint, fg: isDark ? c.accent : '#8a5a00' },
+    car: { bg: c.accentTint, fg: warnText(c) },
   };
   return map[mode] || map.walk;
 };
 
 export const logoPalette = (c) =>
   c === dark
-    ? { body: '#121c2e', edge: '#3a4d6b', ring: '#24385a', short: '#b06af0', long: '#3b9bff', dot: '#ffc83d', dotEdge: '#121c2e' }
-    : { body: '#ffffff', edge: '#c3d0e0', ring: '#d4e8ff', short: '#9333e0', long: '#0272db', dot: '#ffc83d', dotEdge: '#ffffff' };
+    ? { body: '#121c2e', edge: '#3a4d6b', blue: '#3b9bff', yellow: '#ffc83d', purple: '#b06af0', hand: '#eaf1fa', dotEdge: '#121c2e' }
+    : { body: '#ffffff', edge: '#c3d0e0', blue: '#0272db', yellow: '#ffc83d', purple: '#9333e0', hand: '#0b1b2b', dotEdge: '#ffffff' };

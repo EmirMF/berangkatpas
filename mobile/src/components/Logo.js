@@ -12,10 +12,11 @@ export function LogoMark({ size = 72 }) {
   return (
     <Svg width={size * 0.8} height={size} viewBox="16 6 88 110" accessibilityLabel="Logo BerangkatPas">
       <Path d={PIN} fill={p.body} stroke={p.edge} strokeWidth={3} />
-      <Circle cx={60} cy={48} r={28} stroke={p.ring} strokeWidth={10} fill="none" />
-      <Path d="M56.3 56.5L73.8 37.8" stroke={p.long} strokeWidth={8.5} strokeLinecap="round" fill="none" />
-      <Path d="M46.3 46.5L56.3 56.5" stroke={p.short} strokeWidth={8.5} strokeLinecap="round" fill="none" />
-      <Circle cx={56.3} cy={56.5} r={5.5} fill={p.dot} stroke={p.dotEdge} strokeWidth={1.5} />
+      <Path d="M60 23A25 25 0 1 1 54.8 72.5" stroke={p.blue} strokeWidth={10} strokeLinecap="round" fill="none" />
+      <Path d="M51.4 71.5A25 25 0 0 1 40.3 63.4" stroke={p.yellow} strokeWidth={10} strokeLinecap="round" fill="none" />
+      <Path d="M38.3 60.5A25 25 0 0 1 56.5 23.2" stroke={p.purple} strokeWidth={10} strokeLinecap="round" fill="none" />
+      <Path d="M49 47L57 55L71 40" stroke={p.hand} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <Circle cx={57} cy={55} r={5} fill={p.yellow} stroke={p.dotEdge} strokeWidth={1.5} />
     </Svg>
   );
 }
