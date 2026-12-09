@@ -42,10 +42,20 @@ function save(db, key, value) {
 }
 async function jsonFetch(fetchImpl, url, timeoutMs) {
   const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers: {
-    'User-Agent': 'BerangkatPas/1.0 (https://berangkatpas.stei.site)', 'Accept-Language': 'id' } });
-  if (!response.ok) throw new Error(`Provider HTTP ${response.status}`);
+    'User-Agent': 'BerangkatPas/1.0 (https://tubesenamsks.stei.site)', 'Accept-Language': 'id' } });
+  if (!response.ok) throw Object.assign(new Error('Provider request failed'), { status: response.status });
   return response.json();
 }
+
+function warnProviderFailure(provider, url, error) {
+  console.warn(`${provider} provider request failed`, {
+    endpoint: url.pathname,
+    host: url.host,
+    status: error?.status,
+    code: error?.cause?.code ?? error?.code ?? error?.name
+  });
+}
+
 const rounded = n => Number(n).toFixed(4);
 
 export function externalAdapters(db, cfg, fetchImpl = fetch) {
@@ -91,15 +101,18 @@ export function externalAdapters(db, cfg, fetchImpl = fetch) {
     if (!forecast) {
       if (!forecastInFlight.has(key)) {
         const pending = jsonFetch(fetchImpl, url, cfg.timeoutMs).then(data => {
-          if (!Array.isArray(data.hourly?.time) || !Array.isArray(data.hourly?.precipitation_probability)) throw new Error('Invalid forecast');
-          const value = { time: data.hourly.time, probability: data.hourly.precipitation_probability };
+          const { time, precipitation_probability: probability } = data?.hourly ?? {};
+          if (!Array.isArray(time) || !Array.isArray(probability) || time.length !== probability.length ||
+              !probability.some(Number.isFinite)) throw new TypeError('Invalid forecast');
+          const value = { time, probability };
           save(db, key, value);
           return value;
         }).finally(() => forecastInFlight.delete(key));
         forecastInFlight.set(key, pending);
       }
       try { forecast = await forecastInFlight.get(key); }
-      catch {
+      catch (error) {
+        warnProviderFailure('Weather', url, error);
         if (hit && hit.ageMs < 6 * 3600_000) { forecast = hit.value; stale = true; fromCache = true; }
       }
     }
@@ -110,6 +123,7 @@ export function externalAdapters(db, cfg, fetchImpl = fetch) {
   }
 
   const attribution = '© OpenStreetMap contributors';
+  const geocodingBase = (cfg.geocodingBaseUrl || 'https://nominatim.openstreetmap.org').replace(/\/+$/, '') + '/';
   function placeDto(value) {
     const lat = Number(value.lat), lng = Number(value.lon);
     return Number.isFinite(lat) && Number.isFinite(lng) && typeof value.display_name === 'string'
@@ -125,7 +139,8 @@ export function externalAdapters(db, cfg, fetchImpl = fetch) {
         const value = mapResult(data);
         save(db, key, value);
         return { value, stale: false };
-      } catch {
+      } catch (error) {
+        warnProviderFailure('Geocoding', url, error);
         if (hit && hit.ageMs < 30 * 24 * 3600_000) return { value: hit.value, stale: true };
         fail(503, 'PLACE_UNAVAILABLE', 'Place search is unavailable; retry later');
       }
@@ -137,11 +152,13 @@ export function externalAdapters(db, cfg, fetchImpl = fetch) {
   placesRouter.get('/search', wrap(async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (q.length < 3 || q.length > 100) fail(400, 'INVALID_QUERY', 'q must be 3–100 characters');
-    const url = new URL('/search', cfg.geocodingBaseUrl || 'https://nominatim.openstreetmap.org');
+    const url = new URL('search', geocodingBase);
     for (const [name, value] of Object.entries({ q, format: 'jsonv2', limit: '5', countrycodes: 'id',
       viewbox: '107.45,-6.75,107.8,-7.1', bounded: '1', addressdetails: '0' })) url.searchParams.set(name, value);
-    const result = await placeRequest(`place-search:${q.toLowerCase()}`, url,
-      data => Array.isArray(data) ? data.map(placeDto).filter(Boolean) : []);
+    const result = await placeRequest(`place-search:${q.toLowerCase()}`, url, data => {
+      if (!Array.isArray(data)) throw new TypeError('Invalid place search response');
+      return data.filter(Boolean).map(placeDto).filter(Boolean);
+    });
     res.json({ items: result.value, attribution, stale: result.stale });
   }));
   placesRouter.get('/reverse', wrap(async (req, res) => {
@@ -149,7 +166,7 @@ export function externalAdapters(db, cfg, fetchImpl = fetch) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -7.1 || lat > -6.75 || lng < 107.45 || lng > 107.8) {
       fail(400, 'OUT_OF_AREA', 'Coordinates must be within the Bandung pilot area');
     }
-    const url = new URL('/reverse', cfg.geocodingBaseUrl || 'https://nominatim.openstreetmap.org');
+    const url = new URL('reverse', geocodingBase);
     for (const [name, value] of Object.entries({ lat: String(lat), lon: String(lng), format: 'jsonv2', zoom: '18' })) url.searchParams.set(name, value);
     const result = await placeRequest(`place-reverse:${rounded(lat)},${rounded(lng)}`, url, placeDto);
     res.json({ place: result.value, attribution, stale: result.stale });

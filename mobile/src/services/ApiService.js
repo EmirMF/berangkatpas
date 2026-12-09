@@ -182,7 +182,13 @@ export function createApi({
       request(`/api/v1/schedules/${id}/recommendation${toQuery({ date })}`),
     getModeComparison: (id, date) =>
       request(`/api/v1/schedules/${id}/mode-comparison${toQuery({ date })}`),
-    getManifest: (days = 7) => request(`/api/v1/reminders/manifest${toQuery({ days })}`),
+    async getManifest(days = 7) {
+      const manifest = await request(`/api/v1/reminders/manifest${toQuery({ days })}`);
+      if (!Array.isArray(manifest?.items) || !Array.isArray(manifest?.errors)) {
+        throw new ApiError(0, 'INVALID_MANIFEST', 'Data pengingat dari server tidak dapat dibaca. Coba lagi.');
+      }
+      return manifest;
+    },
     getHistory: async () => (await request('/api/v1/history')).items,
     sendFeedback: (recommendationId, arrivedAt) =>
       request(`/api/v1/recommendations/${recommendationId}/feedback`, {

@@ -4,10 +4,10 @@
     "preview": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://berangkatpas.stei.site" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://tubesenamsks.stei.site" }
     },
     "production": {
-      "env": { "EXPO_PUBLIC_API_URL": "https://berangkatpas.stei.site" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://tubesenamsks.stei.site" }
     }
   }
 }

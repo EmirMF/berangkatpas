@@ -1,0 +1,20 @@
+{
+  "name": "berangkatpas-integration-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Layanan integrasi BerangkatPas x CuliNear x StepSafe (Tugas 3 II3160 TST x II3140 PWAM)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.9.1"
+  }
+}
