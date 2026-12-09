@@ -7,12 +7,13 @@ import LoginScreen from '../screens/LoginScreen';
 import JadwalScreen from '../screens/JadwalScreen';
 import FormJadwalScreen from '../screens/FormJadwalScreen';
 import DetailScreen from '../screens/DetailScreen';
+import MapScreen from '../screens/MapScreen';
 import TibaScreen from '../screens/TibaScreen';
 import RiwayatScreen from '../screens/RiwayatScreen';
 import ProfilScreen from '../screens/ProfilScreen';
 import EditProfilScreen from '../screens/EditProfilScreen';
 import FloatingTabBar from './FloatingTabBar';
-import { useTheme } from '../theme';
+import { dark, useTheme } from '../theme';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -30,7 +31,7 @@ function Tabs() {
 export default function AppNavigator() {
   const { status } = useAuth();
   const c = useTheme();
-  const base = c.bg === '#0a1220' ? DarkTheme : DefaultTheme;
+  const base = c === dark ? DarkTheme : DefaultTheme;
   const navTheme = {
     ...base,
     colors: { ...base.colors, background: c.bg, card: c.bg, text: c.ink, border: c.border, primary: c.primary },
@@ -52,6 +53,7 @@ export default function AppNavigator() {
             <Stack.Screen name="Tabs" component={Tabs} />
             <Stack.Screen name="FormJadwal" component={FormJadwalScreen} />
             <Stack.Screen name="Detail" component={DetailScreen} />
+            <Stack.Screen name="Peta" component={MapScreen} />
             <Stack.Screen name="EditProfil" component={EditProfilScreen} />
             <Stack.Screen name="Tiba" component={TibaScreen} options={{ gestureEnabled: false }} />
           </>

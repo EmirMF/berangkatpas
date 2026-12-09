@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, ScrollView, Pressable, RefreshControl, Linking } from 'react-native';
+import { View, ScrollView, Pressable, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Text from '../components/Text';
@@ -121,7 +121,7 @@ export default function JadwalScreen({ navigation }) {
       const cached = await loadCache();
       if (cached && cached.schedules?.length) {
         setSchedules(cached.schedules);
-        setManifest(cached.manifest || { items: [], errors: [] });
+        setManifest(cached.manifest && Array.isArray(cached.manifest.items) ? cached.manifest : { items: [], errors: [] });
         setSavedAt(cached.savedAt);
       }
       setError(friendlyMessage(e));
@@ -133,7 +133,8 @@ export default function JadwalScreen({ navigation }) {
     setLoading(false);
     setRefreshing(false);
     try {
-      const m = await api.getManifest(7);
+      const raw = await api.getManifest(7);
+      const m = raw && Array.isArray(raw.items) ? { items: raw.items, errors: raw.errors || [] } : { items: [], errors: [] };
       setManifest(m);
       setManifestFailed(false);
       saveCache({ schedules: list, manifest: m });
@@ -295,7 +296,7 @@ export default function JadwalScreen({ navigation }) {
 
   const openMap = (sc, next) => {
     const url = next.recommendation.navigationUrl;
-    if (url) Linking.openURL(url).catch(() => open(sc));
+    if (url) navigation.navigate('Peta', { url, title: sc.title });
     else open(sc);
   };
 

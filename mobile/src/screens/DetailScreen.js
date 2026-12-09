@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { View, ScrollView, Linking, Alert } from 'react-native';
+import { View, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/Text';
 import Icon from '../components/Icon';
@@ -96,13 +96,9 @@ export default function DetailScreen({ navigation, route }) {
     load();
   }, [load]);
 
-  const openNavigation = async () => {
+  const openNavigation = () => {
     if (!rec?.navigationUrl) return;
-    try {
-      await Linking.openURL(rec.navigationUrl);
-    } catch {
-      Alert.alert('Tidak bisa membuka peta', 'Tidak ada aplikasi untuk membuka tautan navigasi.');
-    }
+    navigation.navigate('Peta', { url: rec.navigationUrl, title });
   };
 
   const remove = () => {
