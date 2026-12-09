@@ -1,0 +1,91 @@
+import {
+  validateLogin,
+  validateRegister,
+  validateSchedule,
+  buildSchedulePayload,
+} from '../src/utils/validators';
+
+const place = { lat: -6.9, lng: 107.6, label: 'Rumah' };
+const base = {
+  title: 'Kuliah',
+  origin: place,
+  destination: { lat: -6.89, lng: 107.61, label: 'ITB' },
+  arrivalTime: '08:00',
+  mode: 'motorcycle',
+  repeat: 'weekly',
+  date: '',
+  weekdays: [1, 3],
+  preparationMinutes: '15',
+};
+
+describe('validateLogin / validateRegister', () => {
+  test('menolak email tidak valid dan sandi kosong', () => {
+    const e = validateLogin({ email: 'abc', password: '' });
+    expect(e.email).toBeTruthy();
+    expect(e.password).toBeTruthy();
+  });
+  test('menerima kredensial benar', () => {
+    expect(validateLogin({ email: 'a@b.co', password: 'x' })).toEqual({});
+  });
+  test('registrasi menolak sandi pendek dan konfirmasi berbeda', () => {
+    const e = validateRegister({ email: 'a@b.co', password: 'short', ulangPassword: 'lain' });
+    expect(e.password).toBeTruthy();
+    expect(e.ulangPassword).toBeTruthy();
+  });
+  test('registrasi valid', () => {
+    expect(validateRegister({ email: 'a@b.co', password: 'password123', ulangPassword: 'password123' })).toEqual({});
+  });
+});
+
+describe('validateSchedule', () => {
+  test('jadwal berulang valid', () => {
+    expect(validateSchedule(base)).toEqual({});
+  });
+  test('lokasi wajib', () => {
+    const e = validateSchedule({ ...base, origin: null, destination: null });
+    expect(e.origin).toBeTruthy();
+    expect(e.destination).toBeTruthy();
+  });
+  test('jam harus HH:mm', () => {
+    expect(validateSchedule({ ...base, arrivalTime: '8:00' }).arrivalTime).toBeTruthy();
+    expect(validateSchedule({ ...base, arrivalTime: '24:00' }).arrivalTime).toBeTruthy();
+    expect(validateSchedule({ ...base, arrivalTime: '23:59' }).arrivalTime).toBeUndefined();
+  });
+  test('berulang tanpa hari ditolak', () => {
+    expect(validateSchedule({ ...base, weekdays: [] }).weekdays).toBeTruthy();
+  });
+  test('sekali jalan butuh tanggal nyata', () => {
+    const once = { ...base, repeat: 'once' };
+    expect(validateSchedule({ ...once, date: '2026-02-30' }).date).toBeTruthy();
+    expect(validateSchedule({ ...once, date: '25-11-2026' }).date).toBeTruthy();
+    expect(validateSchedule({ ...once, date: '2026-11-25' })).toEqual({});
+  });
+  test('waktu bersiap 0-120', () => {
+    expect(validateSchedule({ ...base, preparationMinutes: '121' }).preparationMinutes).toBeTruthy();
+    expect(validateSchedule({ ...base, preparationMinutes: '-1' }).preparationMinutes).toBeTruthy();
+    expect(validateSchedule({ ...base, preparationMinutes: '' })).toEqual({});
+  });
+  test('judul maksimal 80 karakter', () => {
+    expect(validateSchedule({ ...base, title: 'x'.repeat(81) }).title).toBeTruthy();
+  });
+});
+
+describe('buildSchedulePayload', () => {
+  test('berulang hanya mengirim weekdays, tanpa date', () => {
+    const p = buildSchedulePayload({ ...base, weekdays: [3, 1] });
+    expect(p.weekdays).toEqual([1, 3]);
+    expect('date' in p).toBe(false);
+    expect(p.preparationMinutes).toBe(15);
+    expect(p.origin).toEqual({ lat: -6.9, lng: 107.6, label: 'Rumah' });
+  });
+  test('sekali jalan hanya mengirim date', () => {
+    const p = buildSchedulePayload({ ...base, repeat: 'once', date: '2026-11-25' });
+    expect(p.date).toBe('2026-11-25');
+    expect('weekdays' in p).toBe(false);
+  });
+  test('judul kosong tidak dikirim, waktu bersiap kosong menjadi 0', () => {
+    const p = buildSchedulePayload({ ...base, title: '  ', preparationMinutes: '' });
+    expect('title' in p).toBe(false);
+    expect(p.preparationMinutes).toBe(0);
+  });
+});
