@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { api, friendlyMessage } from '../services/ApiService';
 import { syncReminders } from '../services/notificationSync';
 import { getProfile, initialOf } from '../services/profileStore';
+import { accountKey } from '../utils/account';
 import { TAB_SPACE, useStyles } from '../theme';
 import { HERO_GRADIENT } from '../theme/effects';
 
@@ -26,7 +27,7 @@ const CREDITS = [
 export default function ProfilScreen({ navigation }) {
   const { user, logout } = useAuth();
   const [displayName, setDisplayName] = useState('');
-  const userKey = user?.id || user?.email;
+  const userKey = accountKey(user);
   useFocusEffect(
     useCallback(() => {
       getProfile(userKey).then((p) => setDisplayName(p.name));

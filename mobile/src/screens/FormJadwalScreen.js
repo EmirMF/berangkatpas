@@ -15,6 +15,7 @@ import useForm from '../hooks/useForm';
 import { api, friendlyMessage } from '../services/ApiService';
 import { syncReminders } from '../services/notificationSync';
 import { getProfile } from '../services/profileStore';
+import { accountKey } from '../utils/account';
 import { useAuth } from '../context/AuthContext';
 import { buildSchedulePayload, scheduleToForm, validateSchedule } from '../utils/validators';
 import { DAY_SHORT, todayJakarta } from '../utils/time';
@@ -72,7 +73,7 @@ export default function FormJadwalScreen({ navigation, route }) {
   );
   const { values, errors, setValue } = form;
   const { user } = useAuth();
-  const userKey = user?.id || user?.email;
+  const userKey = accountKey(user);
   useEffect(() => {
     if (editing) return;
     getProfile(userKey).then((p) => {

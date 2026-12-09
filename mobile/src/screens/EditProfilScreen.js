@@ -12,6 +12,7 @@ import Stepper from '../components/Stepper';
 import ScreenHeader from '../components/ScreenHeader';
 import { useAuth } from '../context/AuthContext';
 import { NAME_MAX, cleanName, getProfile, initialOf, saveProfile } from '../services/profileStore';
+import { accountKey } from '../utils/account';
 import { useStyles } from '../theme';
 import { HERO_GRADIENT, hairline, primaryShadow, softShadow } from '../theme/effects';
 
@@ -23,7 +24,7 @@ const MODES = [
 
 export default function EditProfilScreen({ navigation }) {
   const { user } = useAuth();
-  const userKey = user?.id || user?.email;
+  const userKey = accountKey(user);
   const [name, setName] = useState('');
   const [mode, setMode] = useState('motorcycle');
   const [prep, setPrep] = useState('15');

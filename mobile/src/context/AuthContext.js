@@ -3,6 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, ApiError } from '../services/ApiService';
 import { clearAllReminders } from '../services/notificationSync';
 import { clearCache } from '../services/cache';
+import { setTripOwner } from '../services/tripStore';
+import { accountKey } from '../utils/account';
 
 const AuthContext = createContext(null);
 const USER_KEY = 'bp_cached_user';
@@ -10,6 +12,8 @@ const USER_KEY = 'bp_cached_user';
 export function AuthProvider({ children }) {
   const [status, setStatus] = useState('loading');
   const [user, setUser] = useState(null);
+
+  setTripOwner(accountKey(user));
 
   const cacheUser = async (u) => {
     try {
