@@ -7,7 +7,7 @@ import Button from './Button';
 import { api, friendlyMessage } from '../services/ApiService';
 import { useStyles } from '../theme';
 
-export default function PlacePicker({ label, value, onChange, error, allowGps, placeholder, compact, tone = 'primary' }) {
+export default function PlacePicker({ label, value, onChange, error, allowGps, placeholder, compact, tone = 'primary', onDark }) {
   const [editing, setEditing] = useState(!value);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -35,6 +35,11 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
     itemText: { flex: 1, fontSize: 13, lineHeight: 20 },
     note: { fontSize: 12, lineHeight: 16, color: c.inkMuted },
     error: { fontSize: 12, lineHeight: 16, color: c.danger },
+    darkBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
+    darkCap: { fontSize: 11, lineHeight: 14, fontWeight: '700', color: c.onPrimary, opacity: 0.85 },
+    darkText: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: c.onPrimary },
+    darkChange: { fontSize: 14, fontWeight: '800', color: c.onPrimary },
+    darkNote: { fontSize: 12, lineHeight: 16, color: c.onPrimary },
   }));
 
   const search = async () => {
@@ -102,6 +107,24 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
   const tileBg = tone === 'secondary' ? c.secondaryTint : c.primaryTint;
   const tileFg = tone === 'secondary' ? c.secondaryText : c.primaryText;
 
+  if (onDark && value && !editing) {
+    return (
+      <View>
+        <View style={s.darkBox}>
+          <Icon name={allowGps ? 'my-location' : 'location-on'} size={20} color={c.onPrimary} />
+          <View style={s.summaryBody}>
+            <Text style={s.darkCap}>{label}</Text>
+            <Text style={s.darkText} numberOfLines={2}>{value.label || `${value.lat}, ${value.lng}`}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Ubah lokasi awal" hitSlop={8} onPress={() => setEditing(true)}>
+            <Text style={s.darkChange}>Ubah</Text>
+          </Pressable>
+        </View>
+        {error ? <Text style={s.darkNote}>{error}</Text> : null}
+      </View>
+    );
+  }
+
   if (compact && value && !editing) {
     return (
       <View>
@@ -123,8 +146,8 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
   }
 
   return (
-    <View style={[s.wrap, compact && { paddingVertical: 12 }]}>
-      <Text style={compact ? s.cap : s.label}>{label}</Text>
+    <View style={[s.wrap, compact && !onDark && { paddingVertical: 12 }]}>
+      <Text style={onDark ? s.darkCap : compact ? s.cap : s.label}>{label}</Text>
       {value && !editing ? (
         <View style={s.summary}>
           <Icon name={allowGps ? 'my-location' : 'location-on'} size={20} color={c.primaryText} />
@@ -155,7 +178,7 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
           </View>
           {allowGps ? <Button title="Pakai lokasi saya" icon="my-location" variant="tint" size="md" onPress={useGps} disabled={busy} /> : null}
           {busy ? <ActivityIndicator color={c.primary} /> : null}
-          {info ? <Text style={s.note}>{info}</Text> : null}
+          {info ? <Text style={onDark ? s.darkNote : s.note}>{info}</Text> : null}
           {results.length ? (
             <View style={s.list}>
               {results.map((r, i) => (
@@ -166,10 +189,10 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
               ))}
             </View>
           ) : null}
-          {attribution ? <Text style={s.note}>{attribution}</Text> : null}
+          {attribution ? <Text style={onDark ? s.darkNote : s.note}>{attribution}</Text> : null}
         </>
       )}
-      {error ? <Text style={s.error}>{error}</Text> : null}
+      {error ? <Text style={onDark ? s.darkNote : s.error}>{error}</Text> : null}
     </View>
   );
 }

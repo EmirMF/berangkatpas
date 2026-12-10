@@ -17,7 +17,7 @@ export default function Segmented({ options, value, onChange }) {
         const on = value === o.key;
         const fg = on ? c.onPrimary : o.key === 'walk' || o.key === 'motorcycle' || o.key === 'car' ? modeTone(c, o.key).fg : c.inkMuted;
         return (
-          <Pressable key={o.key} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => onChange(o.key)} style={[s.item, on && s.on]}>
+          <Pressable key={o.key} accessibilityLabel={o.label} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => onChange(o.key)} style={[s.item, on && s.on]}>
             <Icon name={o.icon} size={24} color={fg} />
             <Text style={[s.text, { color: fg, fontWeight: on ? '700' : '600' }]}>{o.label}</Text>
           </Pressable>
