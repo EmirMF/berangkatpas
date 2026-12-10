@@ -82,3 +82,18 @@ export function scheduleToForm(schedule) {
     preparationMinutes: String(schedule.preparationMinutes ?? 0),
   };
 }
+
+const point = (p) => (p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)) ? { label: String(p.label || ''), lat: Number(p.lat), lng: Number(p.lng) } : null);
+
+export function prefillToForm(prefill) {
+  const out = { repeat: 'once' };
+  if (typeof prefill.title === 'string') out.title = prefill.title;
+  const origin = point(prefill.origin);
+  const destination = point(prefill.destination);
+  if (origin) out.origin = origin;
+  if (destination) out.destination = destination;
+  if (/^\d{2}:\d{2}$/.test(prefill.arrivalTime || '')) out.arrivalTime = prefill.arrivalTime;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(prefill.date || '')) out.date = prefill.date;
+  if (['walk', 'motorcycle', 'car'].includes(prefill.mode)) out.mode = prefill.mode;
+  return out;
+}

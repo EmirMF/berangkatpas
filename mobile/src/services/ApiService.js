@@ -1,4 +1,4 @@
-import { API_BASE_URL, REQUEST_TIMEOUT_MS } from '../config';
+import { API_BASE_URL, INTEGRATION_BASE_URL, PARTNER_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../config';
 import { secureTokenStore } from './tokenStore';
 
 export class ApiError extends Error {
@@ -47,6 +47,8 @@ function toQuery(params) {
 
 export function createApi({
   baseUrl = API_BASE_URL,
+  integrationUrl = INTEGRATION_BASE_URL,
+  partnerTimeoutMs = PARTNER_TIMEOUT_MS,
   fetchImpl = (...args) => fetch(...args),
   tokenStore = secureTokenStore,
   timeoutMs = REQUEST_TIMEOUT_MS,
@@ -55,12 +57,12 @@ export function createApi({
   let authLostHandler = onAuthLost;
   let refreshing = null;
 
-  async function rawFetch(path, { method = 'GET', body, token } = {}) {
+  async function rawFetch(path, { method = 'GET', body, token, base = baseUrl, timeout = timeoutMs } = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeout);
     let response;
     try {
-      response = await fetchImpl(baseUrl + path, {
+      response = await fetchImpl(base + path, {
         method,
         headers: {
           Accept: 'application/json',
@@ -141,6 +143,9 @@ export function createApi({
     }
   }
 
+  const partner = (path, options = {}) =>
+    request(path, { ...options, base: integrationUrl, timeout: partnerTimeoutMs });
+
   async function saveSession(session) {
     await tokenStore.set({ token: session.token, refreshToken: session.refreshToken });
     return session.user;
@@ -197,6 +202,12 @@ export function createApi({
       }),
     searchPlaces: (q) => request(`/api/v1/places/search${toQuery({ q })}`),
     reversePlace: (lat, lng) => request(`/api/v1/places/reverse${toQuery({ lat, lng })}`),
+    listCulinaryPlaces: (params) => partner(`/api/v1/integration/culinary/places${toQuery(params)}`),
+    getCulinaryPlace: (id, radius = 500) =>
+      partner(`/api/v1/integration/culinary/places/${encodeURIComponent(id)}${toQuery({ radius })}`),
+    planCulinaryTrip: (payload) => partner('/api/v1/integration/culinary/plan', { method: 'POST', body: payload }),
+    getAreaContext: ({ lat, lng, radius = 500, mode } = {}) =>
+      partner(`/api/v1/integration/area-context${toQuery({ lat, lng, radius, mode })}`),
   };
 }
 
