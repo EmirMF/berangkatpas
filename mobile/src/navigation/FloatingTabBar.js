@@ -5,7 +5,7 @@ import Icon from '../components/Icon';
 import { useTheme } from '../theme';
 import { floatShadow, hairline } from '../theme/effects';
 
-const ICONS = { Jadwal: 'calendar-month', Riwayat: 'history', Profil: 'person' };
+const ICONS = { Jadwal: 'calendar-month', Jelajah: 'explore', Riwayat: 'history', Profil: 'person' };
 
 export default function FloatingTabBar({ state, navigation }) {
   const c = useTheme();

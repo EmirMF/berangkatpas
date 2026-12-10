@@ -9,6 +9,9 @@ import FormJadwalScreen from '../screens/FormJadwalScreen';
 import DetailScreen from '../screens/DetailScreen';
 import MapScreen from '../screens/MapScreen';
 import TibaScreen from '../screens/TibaScreen';
+import JelajahScreen from '../screens/JelajahScreen';
+import KulinerDetailScreen from '../screens/KulinerDetailScreen';
+import KulinerRencanaScreen from '../screens/KulinerRencanaScreen';
 import RiwayatScreen from '../screens/RiwayatScreen';
 import ProfilScreen from '../screens/ProfilScreen';
 import EditProfilScreen from '../screens/EditProfilScreen';
@@ -22,6 +25,7 @@ function Tabs() {
   return (
     <Tab.Navigator tabBar={(props) => <FloatingTabBar {...props} />} screenOptions={{ headerShown: false }}>
       <Tab.Screen name="Jadwal" component={JadwalScreen} />
+      <Tab.Screen name="Jelajah" component={JelajahScreen} />
       <Tab.Screen name="Riwayat" component={RiwayatScreen} />
       <Tab.Screen name="Profil" component={ProfilScreen} />
     </Tab.Navigator>
@@ -53,6 +57,8 @@ export default function AppNavigator() {
             <Stack.Screen name="Tabs" component={Tabs} />
             <Stack.Screen name="FormJadwal" component={FormJadwalScreen} />
             <Stack.Screen name="Detail" component={DetailScreen} />
+            <Stack.Screen name="KulinerDetail" component={KulinerDetailScreen} />
+            <Stack.Screen name="KulinerRencana" component={KulinerRencanaScreen} />
             <Stack.Screen name="Peta" component={MapScreen} />
             <Stack.Screen name="EditProfil" component={EditProfilScreen} />
             <Stack.Screen name="Tiba" component={TibaScreen} options={{ gestureEnabled: false }} />
