@@ -1,8 +1,14 @@
 jest.mock('react-native-webview', () => ({ WebView: 'WebView' }), { virtual: true });
+jest.mock('expo-location', () => ({
+  Accuracy: { Balanced: 3 },
+  requestForegroundPermissionsAsync: jest.fn(),
+  watchPositionAsync: jest.fn(),
+}));
 
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import MapScreen, { buildMapHtml, isInternalUrl, parseNavigationUrl } from '../src/screens/MapScreen';
+import * as Location from 'expo-location';
+import MapScreen, { buildMapHtml, isInternalUrl, parseNavigationUrl, positionScript } from '../src/screens/MapScreen';
 
 const CAR = 'https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=-6.8915%2C107.6107%3B-6.9175%2C107.6191';
 const FOOT = 'https://www.openstreetmap.org/directions?engine=fossgis_osrm_foot&route=-6.8915%2C107.6107%3B-6.9175%2C107.6191';
@@ -54,24 +60,86 @@ describe('isInternalUrl', () => {
   });
 });
 
+describe('positionScript', () => {
+  it('builds a safe script from valid coordinates', () => {
+    expect(positionScript(-6.89, 107.61, 12)).toBe('window.__pos&&window.__pos(-6.89,107.61,12);true;');
+    expect(positionScript(-6.89, 107.61, 9999)).toContain(',500);');
+    expect(positionScript(-6.89, 107.61, undefined)).toContain(',0);');
+  });
+  it('rejects invalid coordinates', () => {
+    expect(positionScript(NaN, 107)).toBeNull();
+    expect(positionScript(999, 107)).toBeNull();
+    expect(positionScript('abc', 'def')).toBeNull();
+  });
+});
+
 describe('MapScreen', () => {
   const nav = { goBack: jest.fn() };
-  const render = (url) => {
+  const inject = jest.fn();
+  const remove = jest.fn();
+  let onPos;
+  beforeEach(() => {
+    inject.mockClear();
+    remove.mockClear();
+    onPos = null;
+    Location.requestForegroundPermissionsAsync.mockReset().mockResolvedValue({ status: 'granted' });
+    Location.watchPositionAsync.mockReset().mockImplementation(async (_o, cb) => {
+      onPos = cb;
+      return { remove };
+    });
+  });
+  const render = async (url) => {
     let tree;
-    act(() => {
-      tree = TestRenderer.create(<MapScreen navigation={nav} route={{ params: { url } }} />);
+    await act(async () => {
+      tree = TestRenderer.create(<MapScreen navigation={nav} route={{ params: { url } }} />, {
+        createNodeMock: () => ({ injectJavaScript: inject }),
+      });
     });
     return tree;
   };
-  it('renders the map for a valid route', () => {
-    const tree = render(CAR);
+  it('renders the map for a valid route', async () => {
+    const tree = await render(CAR);
     const web = tree.root.findByProps({ testID: 'map-webview' });
     expect(web.props.source.html).toContain('leaflet');
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Kembali' }).length).toBeGreaterThan(0);
   });
-  it('shows a message when the route cannot be read', () => {
-    const tree = render('https://www.openstreetmap.org/directions');
+  it('shows a message when the route cannot be read', async () => {
+    const tree = await render('https://www.openstreetmap.org/directions');
+    expect(Location.watchPositionAsync).not.toHaveBeenCalled();
     expect(tree.root.findAllByProps({ testID: 'map-webview' })).toHaveLength(0);
     expect(JSON.stringify(tree.toJSON())).toContain('Lokasi rute tidak tersedia');
+  });
+  it('moves the position marker once the map is ready and a fix arrives', async () => {
+    const tree = await render(CAR);
+    const web = tree.root.findByProps({ testID: 'map-webview' });
+    expect(Location.watchPositionAsync).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      onPos({ coords: { latitude: -6.9, longitude: 107.61, accuracy: 15 } });
+    });
+    expect(inject).not.toHaveBeenCalled();
+    await act(async () => {
+      web.props.onMessage({ nativeEvent: { data: 'ready' } });
+    });
+    expect(inject).toHaveBeenCalledWith('window.__pos&&window.__pos(-6.9,107.61,15);true;');
+    inject.mockClear();
+    await act(async () => {
+      onPos({ coords: { latitude: -6.91, longitude: 107.62, accuracy: 10 } });
+    });
+    expect(inject).toHaveBeenCalledWith('window.__pos&&window.__pos(-6.91,107.62,10);true;');
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Pusatkan ke posisiku' }).length).toBeGreaterThan(0);
+  });
+  it('stops tracking when the screen closes', async () => {
+    const tree = await render(CAR);
+    await act(async () => {
+      tree.unmount();
+    });
+    expect(remove).toHaveBeenCalled();
+  });
+  it('explains when location permission is denied and does not track', async () => {
+    Location.requestForegroundPermissionsAsync.mockResolvedValue({ status: 'denied' });
+    const tree = await render(CAR);
+    expect(Location.watchPositionAsync).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree.toJSON())).toContain('Izin lokasi belum diberikan');
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Pusatkan ke posisiku' })).toHaveLength(0);
   });
 });
