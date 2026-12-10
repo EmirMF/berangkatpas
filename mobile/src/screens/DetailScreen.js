@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { View, ScrollView, Alert } from 'react-native';
+import { View, ScrollView, Alert, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/Text';
 import Icon from '../components/Icon';
@@ -10,6 +10,7 @@ import Ring from '../components/Ring';
 import ScreenHeader from '../components/ScreenHeader';
 import StateView from '../components/StateView';
 import HeroCard from '../components/HeroCard';
+import WalkabilityCard from '../components/WalkabilityCard';
 import Wash from '../components/Wash';
 import { modeTone, hairline, softShadow } from '../theme/effects';
 import { shortTitle } from '../utils/label';
@@ -17,9 +18,10 @@ import { api, friendlyMessage } from '../services/ApiService';
 import { syncReminders } from '../services/notificationSync';
 import { getTrip } from '../services/tripStore';
 import { clockOf, countdownLabel, formatDate, minutesLabel, minutesUntil } from '../utils/time';
+import { findCulinearMatch, normalizePlaces, sourceDown, validPoint } from '../utils/partner';
 import { useStyles } from '../theme';
 
-const MODE_LABEL = { walk: 'Jalan kaki', motorcycle: 'Motor', car: 'Mobil' };
+const MODE_LABEL = { walk: 'Jalan', motorcycle: 'Motor', car: 'Mobil' };
 const MODE_ICON = { walk: 'directions-walk', motorcycle: 'two-wheeler', car: 'directions-car' };
 
 export default function DetailScreen({ navigation, route }) {
@@ -31,6 +33,8 @@ export default function DetailScreen({ navigation, route }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [trip, setTrip] = useState(null);
+  const [area, setArea] = useState({ status: 'idle', data: null });
+  const [culinear, setCulinear] = useState(null);
   const locked = Boolean(trip && trip.scheduleId === scheduleId);
   useEffect(() => {
     getTrip().then(setTrip).catch(() => {});
@@ -52,6 +56,11 @@ export default function DetailScreen({ navigation, route }) {
     legendVal: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
     section: { fontSize: 16, lineHeight: 24, fontWeight: '700', marginBottom: 12 },
     body: { fontSize: 13, lineHeight: 20, color: c.inkMuted },
+    culinear: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.surface, borderRadius: 20, borderWidth: 1, borderColor: hairline(c), paddingVertical: 12, paddingHorizontal: 14, ...softShadow },
+    culinearTile: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentTint },
+    culinearCap: { fontSize: 11, lineHeight: 16, fontWeight: '700', color: c.inkMuted, letterSpacing: 0.5 },
+    culinearName: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
+    culinearLink: { fontSize: 13, fontWeight: '800', color: c.primaryText },
     heroTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     heroIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
     heroName: { fontSize: 16, lineHeight: 22, fontWeight: '800', color: c.onPrimary },
@@ -92,9 +101,49 @@ export default function DetailScreen({ navigation, route }) {
     setLoading(false);
   }, [scheduleId, date]);
 
+  const loadArea = useCallback(async (mode) => {
+    const point = validPoint(schedule?.destination?.lat, schedule?.destination?.lng);
+    if (!point) {
+      setArea({ status: 'skip', data: null });
+      return;
+    }
+    setArea({ status: 'loading', data: null });
+    try {
+      const data = await api.getAreaContext({ ...point, radius: 500, mode });
+      const down = sourceDown(data?.sources, 'stepsafeWalkability') || sourceDown(data?.sources, 'stepsafe') || data?.degraded === true;
+      setArea({ status: down && !data?.walkability ? 'down' : 'ready', data });
+    } catch {
+      setArea({ status: 'down', data: null });
+    }
+  }, [schedule]);
+
   useEffect(() => {
     load();
   }, [load]);
+
+  const destLat = schedule?.destination?.lat;
+  const destLng = schedule?.destination?.lng;
+  const destLabel = schedule?.destination?.label;
+  useEffect(() => {
+    let alive = true;
+    const point = validPoint(destLat, destLng);
+    setCulinear(null);
+    if (!point) return undefined;
+    api
+      .listCulinaryPlaces({ lat: point.lat, lng: point.lng })
+      .then((res) => {
+        if (alive) setCulinear(findCulinearMatch({ ...point, label: destLabel }, normalizePlaces(res?.items)));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [destLat, destLng, destLabel]);
+
+  const recMode = rec?.mode;
+  useEffect(() => {
+    if (recMode) loadArea(recMode);
+  }, [recMode, loadArea]);
 
   const openNavigation = () => {
     if (!rec?.navigationUrl) return;
@@ -249,6 +298,34 @@ export default function DetailScreen({ navigation, route }) {
               ) : null}
             </View>
 
+            {culinear ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Lihat detail di CuliNear"
+                onPress={() => navigation.navigate('KulinerDetail', { placeId: culinear.id, title: culinear.nama })}
+                style={s.culinear}
+              >
+                <View style={s.culinearTile}>
+                  <Icon name="restaurant" size={18} color={'#8a5a00'} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.culinearCap}>ADA DI CULINEAR</Text>
+                  <Text style={s.culinearName} numberOfLines={1}>{culinear.nama}</Text>
+                </View>
+                <Text style={s.culinearLink}>Lihat detail</Text>
+              </Pressable>
+            ) : null}
+
+            {area.status !== 'skip' ? (
+              <WalkabilityCard
+                data={area.data}
+                walkMode={rec.mode === 'walk'}
+                loading={area.status === 'loading' || area.status === 'idle'}
+                unavailable={area.status === 'down'}
+                onRetry={() => loadArea(rec.mode)}
+              />
+            ) : null}
+
             {rec.navigationUrl ? <Button title="Buka navigasi" icon="navigation" onPress={openNavigation} /> : null}
 
             {locked ? <Banner tone="info" icon="info-outline" text="Perjalanan sedang berjalan. Selesaikan dulu untuk mengubah atau menghapus jadwal ini." /> : null}
@@ -269,7 +346,7 @@ export default function DetailScreen({ navigation, route }) {
               </View>
             </View>
 
-            <Text style={s.attr}>Rute OSRM · Cuaca Open-Meteo · © OpenStreetMap contributors</Text>
+            <Text style={s.attr}>Rute OSRM · Cuaca Open-Meteo · Trotoar StepSafe · © OpenStreetMap contributors</Text>
           </ScrollView>
         ) : null}
       </StateView>

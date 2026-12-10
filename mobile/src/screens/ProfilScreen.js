@@ -21,7 +21,9 @@ import { HERO_GRADIENT } from '../theme/effects';
 const CREDITS = [
   { icon: 'route', name: 'Rute: OSRM dan © OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' },
   { icon: 'search', name: 'Pencarian tempat: Nominatim', url: 'https://nominatim.org' },
-  { icon: 'cloud-queue', name: 'Prakiraan cuaca: Open-Meteo', url: 'https://open-meteo.com' },
+  { icon: 'cloud-queue', name: 'Prakiraan cuaca & AQI: Open-Meteo', url: 'https://open-meteo.com' },
+  { icon: 'restaurant', name: 'Data kuliner: CuliNear (K02 The Deadliners)', url: 'https://github.com/SalsabilaShofiyah/culinear' },
+  { icon: 'directions-walk', name: 'Walkability & trotoar: StepSafe (K01)', url: 'https://github.com/evantanuri/StepSafe' },
 ];
 
 export default function ProfilScreen({ navigation }) {

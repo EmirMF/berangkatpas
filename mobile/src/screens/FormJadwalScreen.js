@@ -17,7 +17,7 @@ import { syncReminders } from '../services/notificationSync';
 import { getProfile } from '../services/profileStore';
 import { accountKey } from '../utils/account';
 import { useAuth } from '../context/AuthContext';
-import { buildSchedulePayload, scheduleToForm, validateSchedule } from '../utils/validators';
+import { buildSchedulePayload, prefillToForm, scheduleToForm, validateSchedule } from '../utils/validators';
 import { DAY_SHORT, todayJakarta } from '../utils/time';
 import { useStyles } from '../theme';
 import { hairline, softShadow } from '../theme/effects';
@@ -30,6 +30,7 @@ const MODES = [
 
 export default function FormJadwalScreen({ navigation, route }) {
   const editing = route.params?.schedule || null;
+  const prefill = !editing ? route.params?.prefill || null : null;
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState('');
   const { c, s } = useStyles((c) => ({
@@ -68,6 +69,7 @@ export default function FormJadwalScreen({ navigation, route }) {
           date: todayJakarta(),
           weekdays: [1, 2, 3, 4, 5],
           preparationMinutes: '15',
+          ...(prefill ? prefillToForm(prefill) : {}),
         },
     validateSchedule
   );
@@ -77,7 +79,7 @@ export default function FormJadwalScreen({ navigation, route }) {
   useEffect(() => {
     if (editing) return;
     getProfile(userKey).then((p) => {
-      setValue('mode', p.defaultMode);
+      if (!prefill?.mode) setValue('mode', p.defaultMode);
       setValue('preparationMinutes', String(p.defaultPrepMinutes));
     });
   }, [userKey]);
