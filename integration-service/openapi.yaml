@@ -24,9 +24,13 @@ components:
       properties:
         status:
           type: string
-          enum: [available, stale, unavailable]
+          enum: [available, stale, mock, unavailable]
         cached:
           type: boolean
+        mock:
+          type: boolean
+        fallbackReason:
+          type: string
         code:
           type: string
         message:

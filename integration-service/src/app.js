@@ -57,6 +57,7 @@ function sourceEntry(settled, fallbackCode = 'UPSTREAM_UNAVAILABLE') {
     return {
       status: settled.value.status || 'available',
       cached: Boolean(settled.value.cached),
+      ...(settled.value.mock ? { mock: true } : {}),
       ...(settled.value.fallbackReason ? { fallbackReason: settled.value.fallbackReason } : {}),
     };
   }
@@ -266,7 +267,7 @@ export function createIntegrationApp({ cfg = loadConfig(), fetchImpl = fetch, ca
       totalItems: placesRes.value.value.totalItems,
       totalPages: placesRes.value.value.totalPages,
       items,
-      degraded: placesRes.value.status !== 'available',
+      degraded: placesRes.value.status === 'stale',
       sources: { culinear: sourceEntry(placesRes) },
       attributions: [ATTRIBUTIONS.culinear],
     });
@@ -308,7 +309,7 @@ export function createIntegrationApp({ cfg = loadConfig(), fetchImpl = fetch, ca
       insights,
       advisories,
       sources: {
-        culinearPlace: { status: placeRes.status, cached: placeRes.cached },
+        culinearPlace: sourceEntry({ status: 'fulfilled', value: placeRes }),
         culinearDishes: sourceEntry(dishesRes, 'CULINEAR_UNAVAILABLE'),
         culinearReviews: sourceEntry(reviewsRes, 'CULINEAR_UNAVAILABLE'),
         stepsafeWalkability: sourceEntry(walkRes, 'STEPSAFE_UNAVAILABLE'),
@@ -396,7 +397,7 @@ export function createIntegrationApp({ cfg = loadConfig(), fetchImpl = fetch, ca
         repeat: 'once',
       },
       sources: {
-        culinear: { status: placeRes.status, cached: placeRes.cached },
+        culinear: sourceEntry({ status: 'fulfilled', value: placeRes }),
         berangkatpas: sourceEntry(departureRes, 'CORE_UNAVAILABLE'),
         stepsafeWalkability: sourceEntry(walkRes, 'STEPSAFE_UNAVAILABLE'),
         stepsafeInsights: sourceEntry(insightsRes, 'STEPSAFE_UNAVAILABLE'),

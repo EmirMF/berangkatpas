@@ -13,6 +13,7 @@ const BASE_ENV = {
   STEPSAFE_BASE_URL: 'https://stepsafe.test/api',
   STEPSAFE_API_KEY: 'stepsafe_key_test',
   REQUIRE_USER_AUTH: 'false',
+  ENABLE_PARTNER_MOCK_FALLBACK: 'false',
 };
 
 const SAMPLE_PLACE = {
@@ -442,5 +443,65 @@ test('REQUIRE_USER_AUTH=true enforces Bearer JWT verified against STB core', asy
     assert.equal(allowed.status, 200);
   } finally {
     await f.close();
+  }
+});
+
+test('partner mock fallback serves identical-shape data when CuliNear & StepSafe return 530', async () => {
+  const f = await startFixture({
+    envOverrides: { ENABLE_PARTNER_MOCK_FALLBACK: 'true' },
+    state: { culinearStatus: 530, stepsafeStatus: 530 },
+  });
+  try {
+    const places = await f.req('/api/v1/integration/culinary/places?jenis=Tradisional&fasilitas=kursi_bayi&lat=-6.8915&lng=107.6107');
+    assert.equal(places.status, 200);
+    assert.equal(places.body.degraded, false);
+    assert.equal(places.body.sources.culinear.status, 'mock');
+    assert.equal(places.body.sources.culinear.mock, true);
+    assert.ok(places.body.items.length >= 1);
+    assert.ok(places.body.items.every((p) => p.jenis === 'Tradisional' && p.fasilitasKhusus.includes('kursi_bayi')));
+
+    const detail = await f.req('/api/v1/integration/culinary/places/aakbke0d27xoyqr');
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.place.nama, 'Rooftop Es Krim Senja');
+    assert.ok(detail.body.dishes.length > 0);
+    assert.ok(detail.body.reviews.length > 0);
+    assert.equal(detail.body.walkability.score, 64);
+    assert.equal(detail.body.sources.culinearPlace.status, 'mock');
+    assert.equal(detail.body.sources.stepsafeWalkability.status, 'mock');
+
+    const area = await f.req('/api/v1/integration/area-context?lat=-6.8915&lng=107.6107&radius=500&mode=walk');
+    assert.equal(area.status, 200);
+    assert.equal(area.body.walkability.label, 'Layak');
+    assert.ok(area.body.nearbyCulinary.length > 0);
+    assert.equal(area.body.sources.stepsafeWalkability.status, 'mock');
+    assert.equal(area.body.sources.culinear.status, 'mock');
+
+    const plan = await f.req('/api/v1/integration/culinary/plan', {
+      method: 'POST',
+      body: {
+        placeId: 'aakbke0d27xoyqr',
+        origin: { lat: -6.8915, lng: 107.6107 },
+        date: '2026-12-10',
+        arrivalTime: '12:00',
+        mode: 'walk',
+      },
+    });
+    assert.equal(plan.status, 200);
+    assert.equal(plan.body.openStatus.status, 'open');
+    assert.equal(plan.body.departure.departAt, '2026-12-10T11:35:00+07:00');
+    assert.equal(plan.body.sources.berangkatpas.status, 'available');
+    assert.equal(plan.body.sources.culinear.status, 'mock');
+    assert.equal(plan.body.sources.stepsafeWalkability.status, 'mock');
+  } finally {
+    await f.close();
+  }
+
+  // Real 404 from live CuliNear is preserved (not masked by mock)
+  const fLive404 = await startFixture({ envOverrides: { ENABLE_PARTNER_MOCK_FALLBACK: 'true' } });
+  try {
+    const missing = await fLive404.req('/api/v1/integration/culinary/places/missing_place');
+    assert.equal(missing.status, 404);
+  } finally {
+    await fLive404.close();
   }
 });

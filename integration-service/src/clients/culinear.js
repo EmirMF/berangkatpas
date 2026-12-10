@@ -1,5 +1,6 @@
 import { HttpError } from '../shared.js';
 import { labelPersona } from '../domain/rules.js';
+import { mockGetPlaceById, mockListDishes, mockListPlaces, mockListReviews } from '../mocks/partnerData.js';
 
 const USER_AGENT = 'BerangkatPas-Integration/1.0';
 const VALID_JENIS = new Set(['Tradisional', 'Legendaris', 'Viral']);
@@ -59,6 +60,17 @@ function normalizeReview(raw) {
 
 export function createCuliNearClient({ cfg, cache, fetchImpl = fetch }) {
   const { baseUrl, apiKey, timeoutMs, allowPublicFallback } = cfg.culinear;
+
+  async function withMockFallback(run, getMock) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!cfg.mockFallback || error?.status === 400 || error?.status === 404) throw error;
+      const value = getMock();
+      if (value === null) throw error;
+      return { value, status: 'mock', cached: false, mock: true, fallbackReason: error?.code || 'CULINEAR_UNAVAILABLE' };
+    }
+  }
 
   function endpointPrefix() {
     if (apiKey) return { prefix: '/partner', headers: { 'X-API-Key': apiKey } };
@@ -144,21 +156,24 @@ export function createCuliNearClient({ cfg, cache, fetchImpl = fetch }) {
     const query = { page, perPage, sort, ...(filterExpr ? { filter: filterExpr } : {}) };
     const cacheKey = `culinear:places:${JSON.stringify(query)}`;
 
-    return cache.getOrFetch(cacheKey, {
-      freshMs: cfg.cache.culinearPlacesTtlMs,
-      staleMaxMs: cfg.cache.staleMaxMs,
-      loader: async () => {
-        const data = await requestJson('/tempat', query);
-        const items = Array.isArray(data?.items) ? data.items.map(normalizePlace).filter(Boolean) : [];
-        return {
-          page: data?.page ?? page,
-          perPage: data?.perPage ?? perPage,
-          totalItems: data?.totalItems ?? items.length,
-          totalPages: data?.totalPages ?? 1,
-          items,
-        };
-      },
-    });
+    return withMockFallback(
+      () => cache.getOrFetch(cacheKey, {
+        freshMs: cfg.cache.culinearPlacesTtlMs,
+        staleMaxMs: cfg.cache.staleMaxMs,
+        loader: async () => {
+          const data = await requestJson('/tempat', query);
+          const items = Array.isArray(data?.items) ? data.items.map(normalizePlace).filter(Boolean) : [];
+          return {
+            page: data?.page ?? page,
+            perPage: data?.perPage ?? perPage,
+            totalItems: data?.totalItems ?? items.length,
+            totalPages: data?.totalPages ?? 1,
+            items,
+          };
+        },
+      }),
+      () => mockListPlaces({ jenis, fasilitas, kota, q, page, perPage })
+    );
   }
 
   async function getPlaceById(id) {
@@ -166,16 +181,19 @@ export function createCuliNearClient({ cfg, cache, fetchImpl = fetch }) {
       throw new HttpError(400, 'INVALID_PLACE_ID', 'Invalid CuliNear place id');
     }
     const cacheKey = `culinear:place:${id}`;
-    return cache.getOrFetch(cacheKey, {
-      freshMs: cfg.cache.culinearDetailTtlMs,
-      staleMaxMs: cfg.cache.staleMaxMs,
-      loader: async () => {
-        const data = await requestJson(`/tempat/${encodeURIComponent(id)}`);
-        const place = normalizePlace(data);
-        if (!place || !place.id) throw new HttpError(404, 'CULINEAR_NOT_FOUND', 'Culinary place not found');
-        return place;
-      },
-    });
+    return withMockFallback(
+      () => cache.getOrFetch(cacheKey, {
+        freshMs: cfg.cache.culinearDetailTtlMs,
+        staleMaxMs: cfg.cache.staleMaxMs,
+        loader: async () => {
+          const data = await requestJson(`/tempat/${encodeURIComponent(id)}`);
+          const place = normalizePlace(data);
+          if (!place || !place.id) throw new HttpError(404, 'CULINEAR_NOT_FOUND', 'Culinary place not found');
+          return place;
+        },
+      }),
+      () => mockGetPlaceById(id)
+    );
   }
 
   async function listDishes(placeId) {
@@ -183,17 +201,20 @@ export function createCuliNearClient({ cfg, cache, fetchImpl = fetch }) {
       throw new HttpError(400, 'INVALID_PLACE_ID', 'Invalid CuliNear place id');
     }
     const cacheKey = `culinear:dishes:${placeId}`;
-    return cache.getOrFetch(cacheKey, {
-      freshMs: cfg.cache.culinearDetailTtlMs,
-      staleMaxMs: cfg.cache.staleMaxMs,
-      loader: async () => {
-        const data = await requestJson('/hidangan', {
-          filter: `tempat='${escapeFilterLiteral(placeId)}'`,
-          perPage: 50,
-        });
-        return Array.isArray(data?.items) ? data.items.map(normalizeDish).filter(Boolean) : [];
-      },
-    });
+    return withMockFallback(
+      () => cache.getOrFetch(cacheKey, {
+        freshMs: cfg.cache.culinearDetailTtlMs,
+        staleMaxMs: cfg.cache.staleMaxMs,
+        loader: async () => {
+          const data = await requestJson('/hidangan', {
+            filter: `tempat='${escapeFilterLiteral(placeId)}'`,
+            perPage: 50,
+          });
+          return Array.isArray(data?.items) ? data.items.map(normalizeDish).filter(Boolean) : [];
+        },
+      }),
+      () => mockListDishes(placeId)
+    );
   }
 
   async function listReviews(placeId) {
@@ -201,18 +222,21 @@ export function createCuliNearClient({ cfg, cache, fetchImpl = fetch }) {
       throw new HttpError(400, 'INVALID_PLACE_ID', 'Invalid CuliNear place id');
     }
     const cacheKey = `culinear:reviews:${placeId}`;
-    return cache.getOrFetch(cacheKey, {
-      freshMs: cfg.cache.culinearDetailTtlMs,
-      staleMaxMs: cfg.cache.staleMaxMs,
-      loader: async () => {
-        const data = await requestJson('/ulasan', {
-          filter: `tempat_id='${escapeFilterLiteral(placeId)}'`,
-          sort: '-created',
-          perPage: 30,
-        });
-        return Array.isArray(data?.items) ? data.items.map(normalizeReview).filter(Boolean) : [];
-      },
-    });
+    return withMockFallback(
+      () => cache.getOrFetch(cacheKey, {
+        freshMs: cfg.cache.culinearDetailTtlMs,
+        staleMaxMs: cfg.cache.staleMaxMs,
+        loader: async () => {
+          const data = await requestJson('/ulasan', {
+            filter: `tempat_id='${escapeFilterLiteral(placeId)}'`,
+            sort: '-created',
+            perPage: 30,
+          });
+          return Array.isArray(data?.items) ? data.items.map(normalizeReview).filter(Boolean) : [];
+        },
+      }),
+      () => mockListReviews(placeId)
+    );
   }
 
   return {
