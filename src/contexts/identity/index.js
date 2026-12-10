@@ -77,3 +77,9 @@ export function issuePartnerKey(db, group) {
   db.prepare('INSERT INTO api_keys(id,group_name,key_hash,created_at) VALUES(?,?,?,?)').run(randomUUID(), group, hash, now());
   return key;
 }
+
+export function revokePartnerKey(db, group) {
+  if (!group || !/^[a-z0-9-]{3,32}$/.test(group)) throw new Error('Group slug must be 3–32 lowercase letters, digits or hyphens');
+  const result = db.prepare('UPDATE api_keys SET active=0 WHERE group_name=? AND active=1').run(group);
+  return result.changes > 0;
+}
