@@ -128,7 +128,7 @@ components:
         origin: { lat: -6.9, lng: 107.6 }
         destination: { lat: -6.8915, lng: 107.6107 }
         arrivalTime: '08:00'
-        date: '2026-11-25'
+        date: '2026-12-10'
         mode: motorcycle
       properties:
         origin: { $ref: '#/components/schemas/Point' }
@@ -139,8 +139,8 @@ components:
     PartnerPreview:
       type: object
       example:
-        arrivalAt: '2026-11-25T08:00:00+07:00'
-        departAt: '2026-11-25T07:35:00+07:00'
+        arrivalAt: '2026-12-10T08:00:00+07:00'
+        departAt: '2026-12-10T07:35:00+07:00'
         totalMinutes: 25
         routeMinutes: 15
         weatherMinutes: 0
@@ -163,17 +163,17 @@ components:
     ManifestItem:
       type: object
       example:
-        reminderKey: 7d31ca10-896d-4b15-b89d-b8c0eaa0c0a1:2026-11-25
+        reminderKey: 7d31ca10-896d-4b15-b89d-b8c0eaa0c0a1:2026-12-10
         scheduleId: 7d31ca10-896d-4b15-b89d-b8c0eaa0c0a1
         title: Kuliah pagi
         origin: { label: Rumah, lat: -6.9, lng: 107.6 }
         destination: { label: Kampus ITB, lat: -6.8915, lng: 107.6107 }
-        occurrenceDate: 2026-11-25
+        occurrenceDate: 2026-12-10
         revision: 72888a2c0fafb51e5270
         recommendation:
           id: a5e18d2e-6465-42e0-bdf2-3e7c65518330
-          arrivalAt: 2026-11-25T08:00:00+07:00
-          departAt: 2026-11-25T07:35:00+07:00
+          arrivalAt: 2026-12-10T08:00:00+07:00
+          departAt: 2026-12-10T07:35:00+07:00
           routeMinutes: 15
           weatherMinutes: 0
           bufferMinutes: 10
@@ -486,7 +486,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PartnerPreview' }
         '400': { description: Invalid coordinates, date, arrival time, or mode; error.code is INVALID_SCHEDULE or INVALID_OCCURRENCE }
-        '401': { description: Missing or invalid API key }
+        '401': { description: Missing, invalid, or revoked API key }
+        '429': { description: Gateway rate limit exceeded (5 req/s, burst 10 per IP) }
         '503': { description: Route provider unavailable and no usable cached estimate }
   /api/v1/recommendations/{id}/feedback:
     post:
