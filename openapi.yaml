@@ -2,88 +2,145 @@ openapi: 3.0.3
 info:
   title: BerangkatPas API
   version: 1.2.0
-  description: Departure-time recommendation service. Times include an ISO 8601 timezone offset. Search places only after an explicit user action, never as autocomplete.
+  description: |
+    **BerangkatPas Core API** adalah microservice penentuan jam berangkat adaptif yang menghitung kapan pengguna perlu berangkat agar tiba tepat waktu pada jadwal sekali jalan maupun berulang.
+
+    ### Cara Kerja Perhitungan Rekomendasi Keberangkatan
+    Setiap rekomendasi menggabungkan estimasi rute, prakiraan peluang hujan per jam, dan cadangan waktu pribadi yang dikalibrasi dari riwayat kedatangan aktual:
+
+    `departAt = arrivalAt - (routeMinutes + weatherMinutes + bufferMinutes)`
+
+    - **Durasi rute (`routeMinutes`)**: Diperoleh dari OSRM (`walk` memakai profil jalan kaki; `car` dan `motorcycle` memakai profil mobil, dengan `motorcycle` ditandai secara eksplisit melalui `estimate: "car_profile_proxy_for_motorcycle"`). OSRM tidak menyediakan data lalu lintas langsung.
+    - **Tambahan cuaca (`weatherMinutes`)**: Diperoleh dari Open-Meteo (`precipitation_probability`). Apabila peluang hujan **≥ 50%**, durasi rute ditambah dan dibulatkan ke atas sebesar **+20%** untuk `walk`, **+15%** untuk `motorcycle`, dan **+10%** untuk `car`. Jika prakiraan cuaca tidak tersedia, `weatherMinutes` bernilai `0` dan `source.weather.unavailable` bernilai `true`.
+    - **Cadangan pribadi (`bufferMinutes`)**: Dimulai dari nilai awal **10 menit**. Setelah pengguna mengirimkan waktu tiba aktual (*feedback*), cadangan berubah sebesar **25% dari selisih kedatangan**, dibatasi **±3 menit per perjalanan** dan berada pada rentang **0–30 menit**.
+    - **Waktu persiapan & pengingat lokal**: Field opsional `preparationMinutes` (0–120) menghasilkan `prepareAt` dan daftar `reminderEvents` (`prepare`, `departure_soon` 20 menit sebelum berangkat, dan `depart`). Backend tidak mengirim push notification saat aplikasi tertutup; aplikasi mobile menjadwalkan notifikasi lokal dari `/api/v1/reminders/manifest`.
+
+    ### Konvensi, Rate Limit, & Atribusi
+    - **Format waktu**: Seluruh timestamp memakai ISO 8601 dengan offset zona waktu Jakarta (`+07:00`).
+    - **Autentikasi**:
+      - Endpoint pengguna memerlukan header `Authorization: Bearer <access-token>` (JWT berlaku **15 menit**) yang dipasangkan dengan `refreshToken` sekali pakai berdurasi **30 hari** yang dirotasi saat digunakan.
+      - Endpoint preview mitra (`POST /api/v1/recommendations/preview`) memerlukan header `X-API-Key` per kelompok mitra.
+    - **Rate limit**: Gateway Nginx publik membatasi **5 request/detik per IP** (`burst=10`) dan mengembalikan HTTP `429` saat melebihi kuota.
+    - **Kebijakan pencarian lokasi**: Panggil `/api/v1/places/search` hanya setelah aksi eksplisit pengguna (bukan *autocomplete* per ketikan). Pencarian dan *reverse geocoding* dibatasi pada **area percontohan Bandung** (`lat: -7.1` s.d. `-6.75`, `lng: 107.45` s.d. `107.8`).
+    - **Atribusi data**: Aplikasi klien wajib menampilkan atribusi **OpenStreetMap**, **OSRM**, **Nominatim**, dan **Open-Meteo**.
+    - **Format error**: Seluruh respons kesalahan berbentuk `{ "error": { "code": "...", "message": "..." } }`.
 servers:
   - url: /
-    description: Same host as Swagger UI
+    description: Host aktif (Same host as Swagger UI)
   - url: https://tubesenamsks.stei.site
+    description: Gateway produksi publik (microservice inti STB)
   - url: http://localhost:8080
+    description: Gateway Docker Compose lokal
+  - url: http://localhost:3000
+    description: Proses Node.js lokal (langsung tanpa Nginx)
+tags:
+  - name: Sistem & Dokumentasi
+    description: Pemeriksaan kesehatan layanan/database serta akses kontrak OpenAPI dan halaman Swagger UI (tanpa autentikasi).
+  - name: Autentikasi
+    description: Pendaftaran akun, masuk (login), cek identitas sesi aktif, rotasi refresh token sekali pakai, dan keluar (logout).
+  - name: Pencarian Lokasi
+    description: Pencarian tempat dan reverse geocoding di area percontohan Bandung menggunakan Nominatim dengan cache SQLite.
+  - name: Jadwal
+    description: Membuat, melihat, memperbarui, dan menonaktifkan jadwal perjalanan sekali jalan maupun berulang milik pengguna.
+  - name: Rekomendasi & Pengingat
+    description: Menghitung rekomendasi jam berangkat, membandingkan 3 moda perjalanan, dan menyinkronkan manifest notifikasi lokal.
+  - name: Riwayat & Kalibrasi
+    description: Mencatat waktu tiba aktual untuk mengkalibrasi cadangan waktu pribadi serta melihat riwayat rekomendasi dan umpan balik.
+  - name: API Mitra
+    description: Endpoint estimasi keberangkatan stateless 1-panggilan untuk kelompok mitra dengan autentikasi `X-API-Key`.
 components:
   securitySchemes:
-    BearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
-    PartnerKey: { type: apiKey, in: header, name: X-API-Key }
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Access token JWT (berlaku 15 menit) dari `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, atau `POST /api/v1/auth/refresh`. Kirim pada header `Authorization: Bearer <token>`.'
+    PartnerKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: 'API key khusus per kelompok mitra (`bp_...`) yang diterbitkan pengelola BerangkatPas untuk mengakses endpoint preview mitra.'
   schemas:
     Point:
       type: object
+      description: Titik koordinat geografis beserta label nama tempat opsional.
       required: [lat, lng]
       properties:
-        lat: { type: number, minimum: -90, maximum: 90 }
-        lng: { type: number, minimum: -180, maximum: 180 }
-        label: { type: string, nullable: true, maxLength: 120, example: Institut Teknologi Bandung }
+        lat: { type: number, minimum: -90, maximum: 90, description: Garis lintang (latitude) dalam derajat desimal, example: -6.8915 }
+        lng: { type: number, minimum: -180, maximum: 180, description: Garis bujur (longitude) dalam derajat desimal, example: 107.6107 }
+        label: { type: string, nullable: true, maxLength: 120, description: 'Label nama tempat atau alamat opsional (1–120 karakter jika diisi)', example: Institut Teknologi Bandung }
     ScheduleInput:
       type: object
       required: [origin, destination, arrivalTime, mode]
-      description: Supply exactly one of date or weekdays. Weekdays use 0=Sunday through 6=Saturday.
+      description: 'Payload untuk membuat atau mengganti jadwal. Isi tepat salah satu antara `date` (sekali jalan) atau `weekdays` (berulang). Nilai `weekdays` memakai `0` = Minggu hingga `6` = Sabtu.'
       properties:
-        title: { type: string, maxLength: 80, example: Kuliah pagi }
+        title: { type: string, maxLength: 80, description: 'Judul jadwal opsional (otomatis memakai label tujuan atau "Perjalanan" bila kosong)', example: Kuliah pagi }
         origin: { $ref: '#/components/schemas/Point' }
         destination: { $ref: '#/components/schemas/Point' }
-        arrivalTime: { type: string, example: '08:00' }
-        date: { type: string, format: date }
-        weekdays: { type: array, items: { type: integer, minimum: 0, maximum: 6 } }
-        mode: { type: string, enum: [walk, motorcycle, car] }
-        preparationMinutes: { type: integer, minimum: 0, maximum: 120, default: 0, description: Minutes needed to get ready before departure }
+        arrivalTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', description: 'Target jam tiba dalam format 24 jam `HH:mm` (WIB / Asia/Jakarta)', example: '08:00' }
+        date: { type: string, format: date, description: 'Tanggal jadwal sekali jalan (`YYYY-MM-DD`). Tidak boleh diisi bersamaan dengan `weekdays`.', example: '2026-12-10' }
+        weekdays: { type: array, items: { type: integer, minimum: 0, maximum: 6 }, description: 'Daftar hari unik (`0` = Minggu s.d. `6` = Sabtu) untuk jadwal berulang. Tidak boleh diisi bersamaan dengan `date`.', example: [1, 2, 3, 4, 5] }
+        mode: { type: string, enum: [walk, motorcycle, car], description: Moda perjalanan untuk perhitungan rute dan tambahan waktu hujan }
+        preparationMinutes: { type: integer, minimum: 0, maximum: 120, default: 0, description: Waktu persiapan dalam menit sebelum jam berangkat }
     Schedule:
+      description: Jadwal perjalanan tersimpan milik pengguna yang sedang login.
       allOf:
         - { $ref: '#/components/schemas/ScheduleInput' }
         - type: object
           properties:
-            id: { type: string, format: uuid }
-            active: { type: boolean }
-            createdAt: { type: string, format: date-time }
-            updatedAt: { type: string, format: date-time }
+            id: { type: string, format: uuid, description: ID unik jadwal }
+            active: { type: boolean, description: 'Status aktif jadwal (`false` jika telah dinonaktifkan lewat DELETE)' }
+            createdAt: { type: string, format: date-time, description: Waktu pembuatan jadwal (ISO 8601) }
+            updatedAt: { type: string, format: date-time, description: Waktu pembaruan terakhir jadwal (ISO 8601) }
     Recommendation:
       type: object
+      description: Hasil perhitungan rekomendasi jam berangkat beserta rincian durasi, jadwal event pengingat, status kalibrasi, dan metadata sumber data.
       properties:
-        id: { type: string, format: uuid, description: Present for a saved recommendation }
-        revision: { type: string, nullable: true, description: Changes when schedule, route, weather, or buffer changes }
-        scheduleId: { type: string, format: uuid }
-        occurrenceDate: { type: string, format: date }
-        arrivalAt: { type: string, format: date-time }
-        departAt: { type: string, format: date-time }
-        prepareAt: { type: string, format: date-time, description: Time to start preparing; equals departAt when preparationMinutes is zero }
-        preparationMinutes: { type: integer }
+        id: { type: string, format: uuid, description: ID rekomendasi tersimpan }
+        revision: { type: string, nullable: true, description: 'Hash revisi 20 karakter (SHA-256) yang berubah bila jadwal, rute, cuaca, waktu persiapan, atau buffer berubah' }
+        scheduleId: { type: string, format: uuid, description: ID jadwal terkait }
+        occurrenceDate: { type: string, format: date, description: 'Tanggal kejadian jadwal (`YYYY-MM-DD`)' }
+        arrivalAt: { type: string, format: date-time, description: 'Target waktu tiba (`+07:00`)' }
+        departAt: { type: string, format: date-time, description: 'Rekomendasi waktu berangkat (`+07:00`)' }
+        prepareAt: { type: string, format: date-time, description: 'Waktu mulai bersiap; sama dengan `departAt` bila `preparationMinutes` bernilai 0' }
+        preparationMinutes: { type: integer, description: Durasi persiapan dalam menit }
         reminderEvents:
           type: array
-          description: Equal-time events are combined. Schedule local notifications by reminderKey, event time, and revision.
+          description: 'Daftar event notifikasi lokal terurut kronologis. Event pada waktu yang sama digabung menjadi satu entri dengan beberapa `kinds`. Jadwalkan notifikasi lokal berdasarkan `reminderKey`, waktu event, dan `revision`.'
           items:
             type: object
             properties:
-              at: { type: string, format: date-time }
-              kinds: { type: array, items: { type: string, enum: [prepare, departure_soon, depart] } }
+              at: { type: string, format: date-time, description: 'Waktu pemicu notifikasi (`+07:00`)' }
+              kinds: { type: array, items: { type: string, enum: [prepare, departure_soon, depart] }, description: Jenis pengingat yang aktif pada timestamp tersebut }
         reasons:
           type: object
+          description: Rincian komponen menit yang membentuk rekomendasi `departAt`.
           properties:
-            routeMinutes: { type: integer }
-            weatherMinutes: { type: integer }
-            bufferMinutes: { type: number }
+            routeMinutes: { type: integer, description: Estimasi durasi rute dasar (menit) }
+            weatherMinutes: { type: integer, description: Tambahan waktu hujan bila peluang hujan >= 50% (menit) }
+            bufferMinutes: { type: number, description: Cadangan waktu pribadi terkalibrasi (menit) }
         calibration:
           type: object
           nullable: true
+          description: Ringkasan profil kalibrasi cadangan waktu milik pengguna saat ini.
           properties:
-            currentBufferMinutes: { type: number }
-            feedbackCount: { type: integer }
-        navigationUrl: { type: string, format: uri, nullable: true, description: OpenStreetMap directions; motorcycle uses car routing }
-        routeMinutes: { type: integer }
-        weatherMinutes: { type: integer }
-        bufferMinutes: { type: number }
-        totalMinutes: { type: number }
-        rainProbability: { type: number, nullable: true }
-        mode: { type: string }
-        estimate: { type: string, nullable: true, description: Car-profile proxy marker for motorcycle }
-        source: { type: object, additionalProperties: true }
+            currentBufferMinutes: { type: number, description: Cadangan waktu aktif saat ini dalam menit (0–30) }
+            feedbackCount: { type: integer, description: Jumlah total umpan balik kedatangan yang telah dicatat pengguna }
+        navigationUrl: { type: string, format: uri, nullable: true, description: 'Tautan navigasi OpenStreetMap; moda motor memakai rute mobil' }
+        routeMinutes: { type: integer, description: Durasi rute dasar dalam menit }
+        weatherMinutes: { type: integer, description: Tambahan durasi hujan dalam menit }
+        bufferMinutes: { type: number, description: Cadangan waktu yang diterapkan dalam menit }
+        totalMinutes: { type: number, description: 'Total waktu tempuh & cadangan (`routeMinutes + weatherMinutes + bufferMinutes`)' }
+        rainProbability: { type: number, nullable: true, description: 'Peluang hujan (%) pada jam target tiba, atau `null` bila data cuaca tidak tersedia' }
+        mode: { type: string, enum: [walk, motorcycle, car], description: Moda perjalanan yang digunakan }
+        estimate: { type: string, nullable: true, description: 'Penanda perkiraan (`car_profile_proxy_for_motorcycle`) saat moda adalah `motorcycle`; selain itu `null`' }
+        source:
+          type: object
+          description: 'Metadata penyedia data eksternal (`route` dan `weather` berisi `provider`, `stale`, `cached`, serta `unavailable` untuk cuaca).'
+          additionalProperties: true
     AuthResponse:
       type: object
+      description: Identitas pengguna terautentikasi beserta access token JWT dan refresh token rotasi.
       required: [user, token, refreshToken, expiresInSeconds]
       example:
         user: { id: 6228e87d-2765-46eb-96ea-55a3571b079b, email: demo@example.com }
@@ -94,25 +151,28 @@ components:
         user:
           type: object
           properties:
-            id: { type: string, format: uuid }
-            email: { type: string, format: email }
-        token: { type: string, description: JWT access token; send as Authorization Bearer token }
-        refreshToken: { type: string, description: Rotating opaque token; store securely on the device }
-        expiresInSeconds: { type: integer, example: 900 }
+            id: { type: string, format: uuid, description: ID unik pengguna }
+            email: { type: string, format: email, description: Alamat email pengguna (huruf kecil) }
+        token: { type: string, description: 'Access token JWT berlaku 15 menit; kirim sebagai `Authorization: Bearer <token>`' }
+        refreshToken: { type: string, description: 'Refresh token sekali pakai (`bpr_...`) berlaku 30 hari; simpan secara aman di perangkat' }
+        expiresInSeconds: { type: integer, description: Masa berlaku access token dalam detik, example: 900 }
     Place:
       type: object
+      description: Lokasi hasil pencarian atau reverse geocoding di area percontohan Bandung.
       properties:
-        label: { type: string, example: Institut Teknologi Bandung, Bandung }
-        lat: { type: number, example: -6.8915 }
-        lng: { type: number, example: 107.6107 }
-        provider: { type: string, example: Nominatim }
+        label: { type: string, description: Nama atau alamat tampilan dari Nominatim, example: 'Institut Teknologi Bandung, Bandung' }
+        lat: { type: number, description: Latitude dalam derajat desimal, example: -6.8915 }
+        lng: { type: number, description: Longitude dalam derajat desimal, example: 107.6107 }
+        provider: { type: string, description: Nama penyedia data geocoding, example: Nominatim }
     Feedback:
       type: object
+      description: Data umpan balik kedatangan aktual beserta hasil pembaruan buffer.
       properties:
-        arrivedAt: { type: string, format: date-time }
-        deltaMinutes: { type: number }
-        bufferAfter: { type: number }
+        arrivedAt: { type: string, format: date-time, description: 'Waktu tiba aktual (`+07:00`)' }
+        deltaMinutes: { type: number, description: 'Selisih menit antara `arrivedAt` dan target `arrivalAt` (positif = terlambat, negatif = lebih awal)' }
+        bufferAfter: { type: number, description: Nilai cadangan pribadi terbaru setelah dikalibrasi (menit) }
     HistoryItem:
+      description: Entri riwayat rekomendasi beserta umpan balik kedatangan aktual (jika sudah diisi).
       allOf:
         - { $ref: '#/components/schemas/Recommendation' }
         - type: object
@@ -123,7 +183,7 @@ components:
     PartnerPreviewInput:
       type: object
       required: [origin, destination, arrivalTime, date, mode]
-      description: One-time, stateless recommendation. No user account or saved schedule is needed.
+      description: Input untuk estimasi keberangkatan sekali pakai tanpa akun pengguna atau jadwal tersimpan.
       example:
         origin: { lat: -6.9, lng: 107.6 }
         destination: { lat: -6.8915, lng: 107.6107 }
@@ -133,11 +193,12 @@ components:
       properties:
         origin: { $ref: '#/components/schemas/Point' }
         destination: { $ref: '#/components/schemas/Point' }
-        arrivalTime: { type: string, example: '08:00' }
-        date: { type: string, format: date }
-        mode: { type: string, enum: [walk, motorcycle, car] }
+        arrivalTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', description: 'Target jam tiba (`HH:mm`, WIB)', example: '08:00' }
+        date: { type: string, format: date, description: 'Tanggal perjalanan sekali jalan (`YYYY-MM-DD`)' }
+        mode: { type: string, enum: [walk, motorcycle, car], description: Moda transportasi }
     PartnerPreview:
       type: object
+      description: Hasil perkiraan jam berangkat stateless untuk layanan mitra.
       example:
         arrivalAt: '2026-12-10T08:00:00+07:00'
         departAt: '2026-12-10T07:35:00+07:00'
@@ -148,20 +209,22 @@ components:
         estimate: car_profile_proxy_for_motorcycle
         sourceStatus: { route: available, weather: available }
       properties:
-        arrivalAt: { type: string, format: date-time }
-        departAt: { type: string, format: date-time }
-        totalMinutes: { type: number }
-        routeMinutes: { type: integer }
-        weatherMinutes: { type: integer }
-        bufferMinutes: { type: number }
-        estimate: { type: string, nullable: true, description: Present when motorcycle uses a car route profile }
+        arrivalAt: { type: string, format: date-time, description: 'Target waktu tiba (`+07:00`)' }
+        departAt: { type: string, format: date-time, description: 'Rekomendasi waktu berangkat (`+07:00`)' }
+        totalMinutes: { type: number, description: 'Total menit (`routeMinutes + weatherMinutes + bufferMinutes`)' }
+        routeMinutes: { type: integer, description: Estimasi durasi rute (menit) }
+        weatherMinutes: { type: integer, description: Tambahan waktu hujan (0 jika peluang hujan < 50% atau cuaca tidak tersedia) }
+        bufferMinutes: { type: number, description: Cadangan waktu bawaan 10 menit }
+        estimate: { type: string, nullable: true, description: 'Bernilai `car_profile_proxy_for_motorcycle` saat moda motor memakai profil rute mobil' }
         sourceStatus:
           type: object
+          description: Indikator ketersediaan data rute dan prakiraan cuaca.
           properties:
-            route: { type: string, enum: [available, stale] }
-            weather: { type: string, enum: [available, stale, unavailable] }
+            route: { type: string, enum: [available, stale], description: Estimasi OSRM segar/cache atau fallback stale }
+            weather: { type: string, enum: [available, stale, unavailable], description: Status ketersediaan prakiraan Open-Meteo }
     ManifestItem:
       type: object
+      description: Kejadian jadwal mendatang beserta rekomendasi dan hash revisi untuk sinkronisasi notifikasi lokal di aplikasi mobile.
       example:
         reminderKey: 7d31ca10-896d-4b15-b89d-b8c0eaa0c0a1:2026-12-10
         scheduleId: 7d31ca10-896d-4b15-b89d-b8c0eaa0c0a1
@@ -179,41 +242,70 @@ components:
           bufferMinutes: 10
           totalMinutes: 25
       properties:
-        reminderKey: { type: string, description: Stable key for cancelling/replacing a local notification }
-        scheduleId: { type: string, format: uuid }
-        title: { type: string }
+        reminderKey: { type: string, description: 'Kunci stabil (`<scheduleId>:<occurrenceDate>`) untuk membatalkan atau mengganti notifikasi lokal' }
+        scheduleId: { type: string, format: uuid, description: ID jadwal }
+        title: { type: string, description: Judul jadwal }
         origin: { $ref: '#/components/schemas/Point' }
         destination: { $ref: '#/components/schemas/Point' }
-        occurrenceDate: { type: string, format: date }
-        revision: { type: string }
+        occurrenceDate: { type: string, format: date, description: 'Tanggal kejadian (`YYYY-MM-DD`)' }
+        revision: { type: string, description: Hash revisi rekomendasi; jadwalkan ulang notifikasi lokal setiap kali nilai ini berubah }
         recommendation: { $ref: '#/components/schemas/Recommendation' }
     Error:
       type: object
+      description: Format standar respons kesalahan pada seluruh endpoint.
       properties:
         error:
           type: object
+          required: [code, message]
           properties:
-            code: { type: string }
-            message: { type: string }
+            code: { type: string, description: 'Kode error terstruktur (mis. `UNAUTHORIZED`, `INVALID_SCHEDULE`, `ROUTE_UNAVAILABLE`)', example: INVALID_SCHEDULE }
+            message: { type: string, description: Pesan penjelasan kesalahan, example: arrivalTime must be HH:mm }
 paths:
   /api/health:
     get:
-      summary: Health check
+      tags: [Sistem & Dokumentasi]
+      summary: Cek kesehatan layanan dan database
+      description: Memeriksa apakah microservice Express berjalan normal dan menjalankan kueri ringan (`SELECT 1`) ke SQLite untuk memastikan konektivitas database. Tidak memerlukan autentikasi; digunakan oleh Docker health check dan skrip failover guard STB–VPS.
       responses:
-        '200': { description: Service and database healthy }
+        '200':
+          description: Layanan dan database SQLite dalam kondisi sehat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: berangkatpas }
+                  time: { type: string, format: date-time, example: '2026-12-10T07:00:00+07:00' }
+        '500':
+          description: Pemeriksaan database gagal atau terjadi kesalahan internal server
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/openapi.yaml:
     get:
-      summary: This OpenAPI contract
+      tags: [Sistem & Dokumentasi]
+      summary: Kontrak OpenAPI 3.0.3 mentah (YAML)
+      description: Mengembalikan berkas spesifikasi `openapi.yaml` mentah yang digunakan oleh Swagger UI di `/api/docs`. Berguna untuk validasi kontrak otomatis, generator klien, atau impor ke Postman/Insomnia.
       responses:
-        '200': { description: YAML contract }
+        '200':
+          description: Dokumen kontrak OpenAPI 3.0.3 berformat YAML
+          content:
+            text/yaml:
+              schema: { type: string }
   /api/docs:
     get:
-      summary: Interactive Swagger UI documentation
+      tags: [Sistem & Dokumentasi]
+      summary: Dokumentasi interaktif Swagger UI
+      description: Menyajikan halaman Swagger UI interaktif dari `/api/openapi.yaml`. Tombol **Authorize** mendukung Bearer JWT (`BearerAuth`) untuk endpoint pengguna serta `X-API-Key` (`PartnerKey`) untuk endpoint preview mitra.
       responses:
-        '200': { description: Swagger UI page (may redirect to /api/docs/) }
+        '200':
+          description: Halaman HTML Swagger UI (permintaan ke `/api/docs` diarahkan ke `/api/docs/`)
   /api/v1/auth/register:
     post:
-      summary: Register a test user
+      tags: [Autentikasi]
+      summary: Daftar akun pengguna baru
+      description: Mendaftarkan akun baru dengan alamat email (dinormalisasi ke huruf kecil) dan kata sandi 8–128 karakter (di-hash dengan bcrypt). Langsung menerbitkan access token JWT 15 menit dan refresh token rotasi 30 hari agar pengguna otomatis masuk.
       requestBody:
         required: true
         content:
@@ -222,18 +314,29 @@ paths:
               type: object
               required: [email, password]
               properties:
-                email: { type: string, format: email }
-                password: { type: string, minLength: 8, maxLength: 128 }
+                email: { type: string, format: email, example: demo@example.com }
+                password: { type: string, minLength: 8, maxLength: 128, example: password123 }
       responses:
         '201':
-          description: User, 15-minute access JWT, and 30-day rotating refresh token
+          description: Akun berhasil dibuat; mengembalikan identitas pengguna, access JWT 15 menit, dan refresh token 30 hari
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthResponse' }
-        '409': { description: Email already exists }
+        '400':
+          description: Format email tidak valid atau panjang password di luar 8–128 karakter (`INVALID_CREDENTIALS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Email sudah terdaftar (`EMAIL_EXISTS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/auth/login:
     post:
-      summary: Obtain a JWT
+      tags: [Autentikasi]
+      summary: Masuk dan dapatkan pasangan token
+      description: Mengautentikasi pengguna terdaftar dengan email dan password, lalu mengembalikan access token JWT baru berdurasi 15 menit (`token`) beserta refresh token rotasi 30 hari (`refreshToken`).
       requestBody:
         required: true
         content:
@@ -242,32 +345,44 @@ paths:
               type: object
               required: [email, password]
               properties:
-                email: { type: string, format: email }
-                password: { type: string }
+                email: { type: string, format: email, example: demo@example.com }
+                password: { type: string, example: password123 }
       responses:
         '200':
-          description: User and tokens
+          description: Login berhasil; mengembalikan data pengguna dan pasangan token
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthResponse' }
-        '401': { description: Invalid credentials }
+        '401':
+          description: Email atau password salah (`INVALID_CREDENTIALS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/auth/me:
     get:
+      tags: [Autentikasi]
       security: [{ BearerAuth: [] }]
-      summary: Current user
+      summary: Baca identitas pengguna saat ini
+      description: Memvalidasi access token Bearer JWT pada header `Authorization` dan mengembalikan ID serta email pengguna terkait. Cocok untuk memeriksa status sesi saat aplikasi dibuka atau verifikasi token dari layanan lain.
       responses:
         '200':
-          description: Current user identity
+          description: Identitas pengguna yang sedang terautentikasi
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   user: { $ref: '#/components/schemas/AuthResponse/properties/user' }
-        '401': { description: Missing or expired access token }
+        '401':
+          description: Access token tidak ada, tidak valid, atau sudah kedaluwarsa (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/auth/refresh:
     post:
-      summary: Rotate the refresh token and obtain a new access token
+      tags: [Autentikasi]
+      summary: Rotasi refresh token dan terbitkan access token baru
+      description: Menukar refresh token aktif (`bpr_...`) dengan pasangan access JWT dan refresh token baru dalam transaksi SQLite atomik. Refresh token lama langsung dicabut sehingga tidak bisa dipakai ulang; klien wajib mengganti kedua token yang tersimpan di perangkat dengan nilai dari respons.
       requestBody:
         required: true
         content:
@@ -276,17 +391,23 @@ paths:
               type: object
               required: [refreshToken]
               properties:
-                refreshToken: { type: string }
+                refreshToken: { type: string, description: 'Refresh token aktif (`bpr_...`)' }
       responses:
         '200':
-          description: New tokens; the previous refresh token is invalid
+          description: Pasangan token baru diterbitkan; refresh token sebelumnya langsung tidak berlaku
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthResponse' }
-        '401': { description: Invalid, revoked, reused, or expired refresh token }
+        '401':
+          description: Refresh token tidak valid, sudah dicabut/dipakai ulang, atau kedaluwarsa (`INVALID_REFRESH_TOKEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/auth/logout:
     post:
-      summary: Revoke a refresh token
+      tags: [Autentikasi]
+      summary: Cabut refresh token (keluar sesi)
+      description: Mencabut refresh token yang dikirim pada server agar tidak dapat lagi dipakai di `/api/v1/auth/refresh`. Klien juga wajib menghapus access token dan refresh token dari penyimpanan lokal perangkat. Memanggil logout untuk token berformat valid yang sudah dicabut tetap mengembalikan `204` secara idempoten.
       requestBody:
         required: true
         content:
@@ -295,63 +416,113 @@ paths:
               type: object
               required: [refreshToken]
               properties:
-                refreshToken: { type: string }
+                refreshToken: { type: string, description: 'Refresh token (`bpr_...`) yang akan dicabut' }
       responses:
-        '204': { description: Token revoked if active; client must delete its local tokens }
+        '204':
+          description: Token berhasil dicabut jika masih aktif; klien wajib menghapus token lokal
+        '400':
+          description: Field `refreshToken` kosong atau formatnya tidak valid (`INVALID_REFRESH_TOKEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/places/search:
     get:
+      tags: [Pencarian Lokasi]
       security: [{ BearerAuth: [] }]
-      summary: Search Bandung places after explicit user submission
+      summary: Cari tempat di area Bandung berdasarkan kata kunci
+      description: |
+        Mencari hingga 5 tempat yang cocok di dalam **area percontohan Bandung** (`lat: -7.1` s.d. `-6.75`, `lng: 107.45` s.d. `107.8`) melalui Nominatim (`countrycodes=id`, viewbox terbatas).
+
+        - **Hanya setelah aksi eksplisit**: Panggil endpoint ini hanya saat pengguna menekan tombol cari/submit — jangan dipakai sebagai *autocomplete* tiap ketikan.
+        - **Cache & antrean**: Permintaan ke Nominatim diantrekan dengan jeda minimal 1,1 detik dan di-cache di SQLite selama 7 hari (fallback *stale* hingga 30 hari bila penyedia gagal diakses).
       parameters:
-        - { name: q, in: query, required: true, schema: { type: string, minLength: 3, maxLength: 100 }, example: Institut Teknologi Bandung }
+        - { name: q, in: query, required: true, description: Kata kunci pencarian tempat (3–100 karakter), schema: { type: string, minLength: 3, maxLength: 100 }, example: Institut Teknologi Bandung }
       responses:
         '200':
-          description: Matching places and OpenStreetMap attribution
+          description: Daftar tempat yang cocok di Bandung beserta atribusi OpenStreetMap
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Place' } }
-                  attribution: { type: string }
-                  stale: { type: boolean }
-        '503': { description: Place provider unavailable and no usable cache }
+                  attribution: { type: string, example: © OpenStreetMap contributors }
+                  stale: { type: boolean, description: '`true` jika disajikan dari cache kedaluwarsa karena Nominatim sedang gagal' }
+        '400':
+          description: Parameter `q` kurang dari 3 atau lebih dari 100 karakter (`INVALID_QUERY`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Penyedia pencarian tempat tidak tersedia dan tidak ada cache yang bisa dipakai (`PLACE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/places/reverse:
     get:
+      tags: [Pencarian Lokasi]
       security: [{ BearerAuth: [] }]
-      summary: Find a Bandung place label for a user-selected coordinate
+      summary: Cari nama lokasi dari koordinat Bandung (reverse geocoding)
+      description: 'Mengubah koordinat (`lat`, `lng`) yang dipilih pengguna di dalam **area percontohan Bandung** (`lat: -7.1` s.d. `-6.75`, `lng: 107.45` s.d. `107.8`) menjadi label nama tempat melalui Nominatim (`zoom=18`). Hasil di-cache berdasarkan koordinat 4 desimal selama 7 hari (fallback *stale* hingga 30 hari).'
       parameters:
-        - { name: lat, in: query, required: true, schema: { type: number }, example: -6.8915 }
-        - { name: lng, in: query, required: true, schema: { type: number }, example: 107.6107 }
+        - { name: lat, in: query, required: true, description: 'Latitude di dalam area Bandung (`-7.1` s.d. `-6.75`)', schema: { type: number, minimum: -7.1, maximum: -6.75 }, example: -6.8915 }
+        - { name: lng, in: query, required: true, description: 'Longitude di dalam area Bandung (`107.45` s.d. `107.8`)', schema: { type: number, minimum: 107.45, maximum: 107.8 }, example: 107.6107 }
       responses:
         '200':
-          description: Nearest place and attribution
+          description: Tempat terdekat dan atribusi OpenStreetMap
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   place: { $ref: '#/components/schemas/Place' }
-                  attribution: { type: string }
-                  stale: { type: boolean }
-        '400': { description: Coordinate outside Bandung pilot area }
-        '503': { description: Place provider unavailable and no usable cache }
+                  attribution: { type: string, example: © OpenStreetMap contributors }
+                  stale: { type: boolean, description: '`true` jika disajikan dari cache kedaluwarsa karena Nominatim sedang gagal' }
+        '400':
+          description: Koordinat tidak valid atau berada di luar area percontohan Bandung (`OUT_OF_AREA`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Penyedia geocoding tidak tersedia dan tidak ada cache (`PLACE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/schedules:
     get:
+      tags: [Jadwal]
       security: [{ BearerAuth: [] }]
-      summary: List the user's schedules
+      summary: Daftar seluruh jadwal milik pengguna
+      description: Mengembalikan semua jadwal milik pengguna yang sedang terautentikasi (baik yang aktif maupun yang sudah dinonaktifkan), diurutkan dari yang paling baru dibuat (`createdAt DESC`). Data sepenuhnya terisolasi per akun.
       responses:
         '200':
-          description: Schedule list
+          description: Daftar jadwal milik pengguna
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Schedule' } }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     post:
+      tags: [Jadwal]
       security: [{ BearerAuth: [] }]
-      summary: Create a schedule
+      summary: Buat jadwal perjalanan baru
+      description: Membuat jadwal perjalanan aktif baru milik pengguna. Tentukan tepat salah satu antara `date` (`YYYY-MM-DD`) untuk jadwal sekali jalan atau `weekdays` (bilangan unik `0` = Minggu s.d. `6` = Sabtu) untuk rutinitas berulang. `preparationMinutes` bersifat opsional (default `0`, rentang `0–120`).
       requestBody:
         required: true
         content:
@@ -359,27 +530,49 @@ paths:
             schema: { $ref: '#/components/schemas/ScheduleInput' }
       responses:
         '201':
-          description: Created schedule
+          description: Jadwal berhasil dibuat
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Schedule' }
-        '400': { description: Invalid schedule }
+        '400':
+          description: Data koordinat, `arrivalTime`, `mode`, `date`/`weekdays`, label, atau `preparationMinutes` tidak valid (`INVALID_SCHEDULE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/schedules/{id}:
     parameters:
-      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, description: UUID jadwal, schema: { type: string, format: uuid } }
     get:
+      tags: [Jadwal]
       security: [{ BearerAuth: [] }]
-      summary: Read own schedule
+      summary: Baca detail satu jadwal milik sendiri
+      description: Mengembalikan detail lengkap satu jadwal milik pengguna yang sedang login. Mengembalikan `404` apabila jadwal tidak ada atau milik pengguna lain.
       responses:
         '200':
-          description: Schedule
+          description: Detail jadwal
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Schedule' }
-        '404': { description: Not found }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Jadwal tidak ditemukan atau bukan milik pengguna ini (`NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     put:
+      tags: [Jadwal]
       security: [{ BearerAuth: [] }]
-      summary: Replace own schedule
+      summary: Ganti seluruh isi jadwal milik sendiri
+      description: Mengganti seluruh field pada jadwal milik pengguna dan mengaktifkannya kembali (`active=true`) bila sebelumnya nonaktif. Pembaruan mengubah `updatedAt` sehingga hash `revision` pada rekomendasi berikutnya ikut berubah agar aplikasi mobile memperbarui pengingat lokal.
       requestBody:
         required: true
         content:
@@ -387,39 +580,94 @@ paths:
             schema: { $ref: '#/components/schemas/ScheduleInput' }
       responses:
         '200':
-          description: Updated schedule
+          description: Jadwal berhasil diperbarui
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Schedule' }
+        '400':
+          description: Payload jadwal tidak valid (`INVALID_SCHEDULE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Jadwal tidak ditemukan atau bukan milik pengguna ini (`NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     delete:
+      tags: [Jadwal]
       security: [{ BearerAuth: [] }]
-      summary: Deactivate own schedule
+      summary: Nonaktifkan jadwal (soft-delete)
+      description: Menandai jadwal sebagai tidak aktif (`active=false`) tanpa menghapus riwayat rekomendasi maupun umpan balik sebelumnya. Jadwal nonaktif tidak lagi muncul pada `/api/v1/reminders/manifest` dan tidak dapat menghitung rekomendasi baru kecuali diaktifkan ulang melalui `PUT`.
       responses:
-        '204': { description: Deactivated }
+        '204':
+          description: Jadwal berhasil dinonaktifkan
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Jadwal tidak ditemukan atau bukan milik pengguna ini (`NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/schedules/{id}/recommendation:
     get:
+      tags: [Rekomendasi & Pengingat]
       security: [{ BearerAuth: [] }]
-      summary: Calculate and save a recommendation for an occurrence
+      summary: Hitung dan simpan rekomendasi keberangkatan
+      description: |
+        Menghitung dan menyimpan rekomendasi jam berangkat untuk satu tanggal kejadian aktif (`date`) dari jadwal terkait dengan memakai cadangan waktu pribadi pengguna.
+
+        - **Revisi idempoten**: Jika jadwal, rute, cuaca, waktu persiapan, dan buffer belum berubah dibandingkan rekomendasi tersimpan terakhir untuk `(scheduleId, date)`, entri lama dikembalikan tanpa membuat duplikat. Jika umpan balik sudah pernah dikirim untuk kejadian tersebut, rekomendasi final dikembalikan apa adanya.
+        - **Kesegaran data menjelang berangkat**: Dalam 2 jam sebelum `departAt`, masa cache cuaca diperketat menjadi 15 menit dan cache rute menjadi 1 jam.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: id, in: path, required: true, description: UUID jadwal, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, description: 'Tanggal kejadian (`YYYY-MM-DD`) yang sesuai dengan `date` atau `weekdays` jadwal', schema: { type: string, format: date }, example: '2026-12-10' }
       responses:
         '200':
-          description: Saved recommendation
+          description: Rekomendasi keberangkatan tersimpan
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Recommendation' }
-        '503': { description: Route unavailable }
+        '400':
+          description: Jadwal nonaktif atau `date` bukan tanggal kejadian aktif jadwal ini (`INVALID_OCCURRENCE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Jadwal tidak ditemukan atau bukan milik pengguna ini (`NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Penyedia rute tidak tersedia dan tidak ada cache rute yang bisa dipakai (`ROUTE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/schedules/{id}/mode-comparison:
     get:
+      tags: [Rekomendasi & Pengingat]
       security: [{ BearerAuth: [] }]
-      summary: Compare walk, motorcycle, and car for one occurrence without saving history
+      summary: Bandingkan moda jalan kaki, motor, dan mobil
+      description: Menghitung perbandingan rekomendasi keberangkatan untuk ketiga moda (`walk`, `motorcycle`, `car`) secara paralel pada satu tanggal kejadian aktif memakai buffer pribadi pengguna, **tanpa** menyimpan data ke riwayat. Apabila satu moda gagal mengambil rute, moda lainnya tetap dikembalikan dan opsi yang gagal memuat objek `error`.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: id, in: path, required: true, description: UUID jadwal, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, description: 'Tanggal kejadian aktif (`YYYY-MM-DD`)', schema: { type: string, format: date }, example: '2026-12-10' }
       responses:
         '200':
-          description: Three options; each may contain a recommendation or an error if its route failed
+          description: Tiga opsi moda (`walk`, `motorcycle`, `car`); masing-masing berisi hasil rekomendasi atau objek `error` jika rute gagal
           content:
             application/json:
               schema:
@@ -434,46 +682,88 @@ paths:
                       properties:
                         mode: { type: string, enum: [walk, motorcycle, car] }
                         departAt: { type: string, format: date-time }
+                        prepareAt: { type: string, format: date-time }
                         totalMinutes: { type: number }
-                        navigationUrl: { type: string, format: uri }
+                        routeMinutes: { type: integer }
+                        weatherMinutes: { type: integer }
+                        bufferMinutes: { type: number }
+                        navigationUrl: { type: string, format: uri, nullable: true }
+                        estimate: { type: string, nullable: true }
                         error:
                           type: object
                           properties:
                             code: { type: string }
                             message: { type: string }
-        '400': { description: Date is not an active occurrence }
-        '404': { description: Schedule does not belong to this user }
+        '400':
+          description: Jadwal nonaktif atau `date` bukan kejadian aktif jadwal (`INVALID_OCCURRENCE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Jadwal tidak ditemukan atau bukan milik pengguna ini (`NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/reminders/manifest:
     get:
+      tags: [Rekomendasi & Pengingat]
       security: [{ BearerAuth: [] }]
-      summary: Upcoming recommendations for local mobile notifications
-      description: Call on app launch/foreground and after schedule changes. Cancel notifications whose reminderKey disappeared; replace those whose revision changed. The backend does not push while the app is closed.
+      summary: Manifest rekomendasi mendatang untuk notifikasi lokal mobile
+      description: |
+        Mengembalikan seluruh keberangkatan mendatang dari jadwal aktif pengguna dalam rentang `days` ke depan (1–7 hari, default 7), diurutkan berdasarkan `departAt` paling awal.
+
+        - **Alur sinkronisasi klien**: Panggil saat aplikasi dibuka/kembali ke foreground serta segera setelah membuat, mengubah, atau menghapus jadwal.
+        - **Rekonsiliasi notifikasi**: Batalkan notifikasi lokal yang `reminderKey`-nya hilang dari manifest; ganti notifikasi jika `revision` berubah.
+        - **Ketahanan parsial**: Kegagalan menghitung satu kejadian (misalnya rute gagal diambil) dicatat pada array `errors` tanpa menggagalkan kejadian lainnya.
+        - Backend tidak mengirim push notification saat aplikasi tertutup.
       parameters:
-        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 7, default: 7 } }
+        - { name: days, in: query, description: 'Jumlah hari ke depan yang dimuat (1–7, default 7)', schema: { type: integer, minimum: 1, maximum: 7, default: 7 } }
       responses:
         '200':
-          description: Upcoming departures and partial errors
+          description: Daftar jadwal keberangkatan mendatang dan daftar error parsial bila ada
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  generatedAt: { type: string, format: date-time }
+                  generatedAt: { type: string, format: date-time, description: 'Waktu pembuatan manifest (`+07:00`)' }
                   items: { type: array, items: { $ref: '#/components/schemas/ManifestItem' } }
                   errors:
                     type: array
+                    description: Kejadian yang gagal dihitung (mis. penyedia rute tidak tersedia)
                     items:
                       type: object
                       properties:
                         scheduleId: { type: string, format: uuid }
                         occurrenceDate: { type: string, format: date }
                         code: { type: string }
+        '400':
+          description: Nilai `days` tidak valid di luar 1–7 (`INVALID_DAYS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/recommendations/preview:
     post:
-      tags: [Partner API]
+      tags: [API Mitra]
       security: [{ PartnerKey: [] }]
-      summary: One-call departure estimate for partner groups
-      description: Send an X-API-Key and five fields. Uses the default 10-minute buffer and saves no history. Errors use error.code and error.message.
+      summary: Estimasi jam berangkat 1-panggilan untuk kelompok mitra
+      description: |
+        Endpoint perkiraan keberangkatan stateless yang dirancang untuk kelompok mitra (seperti CuliNear atau StepSafe) maupun BerangkatPas Integration Service.
+
+        - Autentikasi menggunakan header `X-API-Key` per kelompok (tidak memerlukan akun pengguna atau jadwal tersimpan).
+        - Wajib menyertakan 5 field: `origin`, `destination`, `arrivalTime` (`HH:mm`), tanggal sekali jalan `date` (`YYYY-MM-DD`), dan `mode`.
+        - Selalu memakai **cadangan waktu bawaan 10 menit** dan tidak menyimpan jadwal maupun riwayat.
+        - Terkena batas rate limit gateway publik **5 req/detik per IP (burst 10)** yang mengembalikan HTTP `429` bila terlampaui.
       requestBody:
         required: true
         content:
@@ -481,20 +771,42 @@ paths:
             schema: { $ref: '#/components/schemas/PartnerPreviewInput' }
       responses:
         '200':
-          description: Recommendation without personal history
+          description: Perkiraan jam berangkat tanpa riwayat pribadi
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PartnerPreview' }
-        '400': { description: Invalid coordinates, date, arrival time, or mode; error.code is INVALID_SCHEDULE or INVALID_OCCURRENCE }
-        '401': { description: Missing, invalid, or revoked API key }
-        '429': { description: Gateway rate limit exceeded (5 req/s, burst 10 per IP) }
-        '503': { description: Route provider unavailable and no usable cached estimate }
+        '400':
+          description: Koordinat, tanggal, jam tiba, atau moda tidak valid (`INVALID_SCHEDULE` atau `INVALID_OCCURRENCE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Header `X-API-Key` tidak ada, salah, atau sudah dicabut (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Melebihi batas rate limit gateway (5 req/detik, burst 10 per IP)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Penyedia rute tidak tersedia dan tidak ada estimasi cache yang dapat dipakai (`ROUTE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/recommendations/{id}/feedback:
     post:
+      tags: [Riwayat & Kalibrasi]
       security: [{ BearerAuth: [] }]
-      summary: Record actual arrival and recalibrate personal buffer
+      summary: Catat waktu tiba aktual dan kalibrasi buffer pribadi
+      description: |
+        Menyimpan waktu tiba aktual pengguna (`arrivedAt`, format ISO 8601 dengan offset zona waktu) untuk sebuah rekomendasi tersimpan dan memperbarui cadangan waktu pribadi secara atomik.
+
+        - **Rumus kalibrasi**: `deltaMinutes = arrivedAt - arrivalAt` (positif = terlambat, negatif = lebih awal). Buffer berubah sebesar `clamp(deltaMinutes * 0.25, -3, +3)` menit dan dijaga dalam rentang `[0, 30]` menit.
+        - **Validasi**: `arrivedAt` tidak boleh berselisih lebih dari 24 jam dari target `arrivalAt`. Umpan balik hanya dapat dikirim **satu kali** per rekomendasi (`409 FEEDBACK_EXISTS` jika dikirim ulang).
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, description: UUID rekomendasi tersimpan, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
@@ -503,10 +815,10 @@ paths:
               type: object
               required: [arrivedAt]
               properties:
-                arrivedAt: { type: string, format: date-time }
+                arrivedAt: { type: string, format: date-time, description: Waktu tiba aktual berformat ISO 8601 lengkap dengan offset zona waktu, example: '2026-12-10T08:06:00+07:00' }
       responses:
         '201':
-          description: Feedback and new buffer
+          description: Umpan balik berhasil disimpan dan buffer pribadi diperbarui
           content:
             application/json:
               schema:
@@ -514,20 +826,46 @@ paths:
                 properties:
                   recommendationId: { type: string, format: uuid }
                   arrivedAt: { type: string, format: date-time }
-                  deltaMinutes: { type: number }
-                  bufferBefore: { type: number }
-                  bufferAfter: { type: number }
-        '409': { description: Feedback already submitted }
+                  deltaMinutes: { type: number, description: Selisih waktu tiba aktual dikurangi target tiba (menit) }
+                  bufferBefore: { type: number, description: Cadangan pribadi sebelum umpan balik ini }
+                  bufferAfter: { type: number, description: Cadangan pribadi terbaru setelah dikalibrasi }
+        '400':
+          description: Format timestamp ISO 8601 tidak valid atau selisih kedatangan lebih dari 24 jam (`INVALID_FEEDBACK`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Rekomendasi tidak ditemukan atau bukan milik pengguna ini (`NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Umpan balik untuk rekomendasi ini sudah pernah dikirim (`FEEDBACK_EXISTS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/history:
     get:
+      tags: [Riwayat & Kalibrasi]
       security: [{ BearerAuth: [] }]
-      summary: Latest 100 recommendations and feedback entries
+      summary: Daftar hingga 100 riwayat rekomendasi dan umpan balik terbaru
+      description: Mengembalikan maksimal 100 entri riwayat rekomendasi terbaru milik pengguna yang telah dideduplikasi per kejadian `(scheduleId, occurrenceDate)`. Jika ada beberapa revisi untuk satu kejadian, sistem menampilkan satu entri saja dengan memprioritaskan revisi yang sudah memiliki umpan balik kedatangan.
       responses:
         '200':
-          description: One visible recommendation per occurrence, preferring completed feedback
+          description: Daftar riwayat rekomendasi terdeduplikasi beserta umpan balik opsional
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/HistoryItem' } }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
