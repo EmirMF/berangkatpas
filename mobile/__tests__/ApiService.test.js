@@ -119,6 +119,14 @@ describe('ApiService', () => {
     expect(friendlyMessage(e)).toMatch(/rute/i);
   });
 
+  test('429 rate limit diterjemahkan ke pesan ramah, apa pun kode dari server', async () => {
+    const { api } = makeApi(() => res(429, ERR('RATE_LIMITED')));
+    const e = await api.listSchedules().catch((x) => x);
+    expect(e.status).toBe(429);
+    expect(friendlyMessage(e)).toBe('Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.');
+    expect(friendlyMessage(new ApiError(429, 'X', 'raw server text'))).not.toContain('raw server text');
+  });
+
   test('204 pada logout dan hapus jadwal tidak error, logout menghapus token lokal', async () => {
     const { api, tokenStore } = makeApi(() => res(204, null));
     await api.logout();

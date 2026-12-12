@@ -32,6 +32,7 @@ const FRIENDLY = {
 
 export function friendlyMessage(error) {
   if (!(error instanceof ApiError)) return 'Terjadi kesalahan tak terduga.';
+  if (error.status === 429) return 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.';
   if (FRIENDLY[error.code]) return FRIENDLY[error.code];
   if (error.status === 503) return 'Layanan data eksternal sedang gangguan. Coba lagi nanti.';
   if (error.status >= 500) return 'Server sedang bermasalah. Coba lagi nanti.';
