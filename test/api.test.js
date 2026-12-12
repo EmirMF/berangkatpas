@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
+import { issuePartnerKey, revokePartnerKey } from '../src/contexts/identity/index.js';
 import { isoJakarta } from '../src/shared.js';
 
 const cfg = { jwtSecret: 'test-secret-which-is-at-least-32-characters', timeoutMs: 1000,
@@ -302,5 +303,18 @@ test('mode comparison keeps successful modes when one route provider fails', asy
     assert.equal(r.body.options[1].estimate, 'car_profile_proxy_for_motorcycle');
     assert.ok(r.body.options[2].departAt);
     assert.equal(f.db.prepare('SELECT COUNT(*) AS count FROM recommendations').get().count, 0);
+  } finally { await f.close(); }
+});
+test('partner API key can be issued and revoked per group without affecting others', async () => {
+  const f = await fixture();
+  try {
+    const keyOne = issuePartnerKey(f.db, 'group-one');
+    const keyTwo = issuePartnerKey(f.db, 'group-two');
+    assert.equal((await f.request('/api/v1/recommendations/preview', 'POST', schedule, { 'X-API-Key': keyOne })).status, 200);
+    assert.equal((await f.request('/api/v1/recommendations/preview', 'POST', schedule, { 'X-API-Key': keyTwo })).status, 200);
+    assert.equal(revokePartnerKey(f.db, 'group-one'), true);
+    assert.equal(revokePartnerKey(f.db, 'group-one'), false);
+    assert.equal((await f.request('/api/v1/recommendations/preview', 'POST', schedule, { 'X-API-Key': keyOne })).status, 401);
+    assert.equal((await f.request('/api/v1/recommendations/preview', 'POST', schedule, { 'X-API-Key': keyTwo })).status, 200);
   } finally { await f.close(); }
 });

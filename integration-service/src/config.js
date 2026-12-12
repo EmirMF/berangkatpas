@@ -21,6 +21,7 @@ export function loadConfig(env = process.env) {
     corsOrigin: (env.CORS_ORIGIN || '*').trim(),
     rateLimitMaxPerMin: parsePositiveInt(env.RATE_LIMIT_MAX_PER_MIN, 120, 1, 10_000),
     requireUserAuth: parseBool(env.REQUIRE_USER_AUTH, false),
+    mockFallback: parseBool(env.ENABLE_PARTNER_MOCK_FALLBACK, true),
     berangkatpas: {
       baseUrl: stripSlash(env.BERANGKATPAS_BASE_URL || 'https://tubesenamsks.stei.site').replace(/\/api$/, ''),
       apiKey: (env.BERANGKATPAS_API_KEY || '').trim(),

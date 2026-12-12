@@ -10,7 +10,8 @@
     "start": "node --env-file=.env src/server.js",
     "test": "node --test \"test/**/*.test.js\"",
     "smoke": "node scripts/smoke-local.js",
-    "key:issue": "node --env-file=.env scripts/issue-key.js"
+    "key:issue": "node --env-file=.env scripts/issue-key.js",
+    "key:revoke": "node --env-file=.env scripts/revoke-key.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
