@@ -15,7 +15,7 @@ export default function Text({ style, children, ...rest }) {
   const weight = flat.fontWeight === 'bold' ? '700' : String(flat.fontWeight || '400');
   const fontFamily = FAMILY[weight] || FAMILY[400];
   return (
-    <RNText {...rest} style={[{ color: c.ink }, style, { fontFamily, fontWeight: undefined }]}>
+    <RNText {...rest} style={[{ color: c.ink, includeFontPadding: false, textAlignVertical: 'center' }, style, { fontFamily, fontWeight: undefined }]}>
       {children}
     </RNText>
   );

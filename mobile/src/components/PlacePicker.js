@@ -4,6 +4,7 @@ import * as Location from 'expo-location';
 import Text from './Text';
 import Icon from './Icon';
 import Button from './Button';
+import MapPickerModal from './MapPickerModal';
 import { api, friendlyMessage } from '../services/ApiService';
 import { useStyles } from '../theme';
 
@@ -14,6 +15,7 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
   const [attribution, setAttribution] = useState('');
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
+  const [mapOpen, setMapOpen] = useState(false);
 
   const { c, s } = useStyles((c) => ({
     wrap: { gap: 8 },
@@ -28,11 +30,15 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
     change: { fontSize: 14, fontWeight: '700', color: c.primaryText },
     searchRow: { flexDirection: 'row', gap: 8 },
     field: { flex: 1, minWidth: 0, height: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
-    input: { flex: 1, alignSelf: 'stretch', paddingVertical: 0, fontSize: 15, color: c.ink, fontFamily: 'PlusJakartaSans_400Regular' },
+    input: { flex: 1, alignSelf: 'stretch', paddingVertical: 0, fontSize: 15, lineHeight: 20, textAlignVertical: 'center', includeFontPadding: false, color: c.ink, fontFamily: 'PlusJakartaSans_400Regular' },
     list: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 20, overflow: 'hidden' },
     item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
     itemLine: { borderTopWidth: 1, borderTopColor: c.border },
     itemText: { flex: 1, fontSize: 13, lineHeight: 20 },
+    actions: { flexDirection: 'row', gap: 8 },
+    action: { flex: 1, minWidth: 0, height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 999, backgroundColor: c.primaryTint },
+    actionDim: { opacity: 0.5 },
+    actionText: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: c.primaryText },
     note: { fontSize: 12, lineHeight: 16, color: c.inkMuted },
     error: { fontSize: 12, lineHeight: 16, color: c.danger },
     darkBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
@@ -41,6 +47,9 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
     darkChange: { fontSize: 14, fontWeight: '800', color: c.onPrimary },
     darkNote: { fontSize: 12, lineHeight: 16, color: c.onPrimary },
   }));
+
+  const actionBg = tone === 'secondary' ? c.secondaryTint : c.primaryTint;
+  const actionFg = tone === 'secondary' ? c.secondaryText : c.primaryText;
 
   const search = async () => {
     const q = query.trim();
@@ -102,6 +111,11 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
     setInfo('');
     setQuery('');
     setEditing(false);
+  };
+
+  const pickFromMap = (place) => {
+    setMapOpen(false);
+    pick(place);
   };
 
   const tileBg = tone === 'secondary' ? c.secondaryTint : c.primaryTint;
@@ -176,7 +190,18 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
             </View>
             <Button title="Cari" onPress={search} disabled={busy} size="lg" />
           </View>
-          {allowGps ? <Button title="Pakai lokasi saya" icon="my-location" variant="tint" size="md" onPress={useGps} disabled={busy} /> : null}
+          <View style={s.actions}>
+            {allowGps ? (
+              <Pressable testID="pick-gps" accessibilityRole="button" accessibilityState={{ disabled: busy }} style={[s.action, { backgroundColor: actionBg }, busy && s.actionDim]} onPress={useGps} disabled={busy}>
+                <Icon name="my-location" size={18} color={actionFg} />
+                <Text style={[s.actionText, { color: actionFg }]} numberOfLines={1}>Lokasi saya</Text>
+              </Pressable>
+            ) : null}
+            <Pressable testID="pick-map" accessibilityRole="button" accessibilityState={{ disabled: busy }} style={[s.action, { backgroundColor: actionBg }, busy && s.actionDim]} onPress={() => setMapOpen(true)} disabled={busy}>
+              <Icon name="map" size={18} color={actionFg} />
+              <Text style={[s.actionText, { color: actionFg }]} numberOfLines={1}>{allowGps ? 'Pilih di peta' : 'Pilih dari peta'}</Text>
+            </Pressable>
+          </View>
           {busy ? <ActivityIndicator color={c.primary} /> : null}
           {info ? <Text style={onDark ? s.darkNote : s.note}>{info}</Text> : null}
           {results.length ? (
@@ -190,6 +215,7 @@ export default function PlacePicker({ label, value, onChange, error, allowGps, p
             </View>
           ) : null}
           {attribution ? <Text style={onDark ? s.darkNote : s.note}>{attribution}</Text> : null}
+          <MapPickerModal visible={mapOpen} initial={value} onClose={() => setMapOpen(false)} onPick={pickFromMap} />
         </>
       )}
       {error ? <Text style={onDark ? s.darkNote : s.error}>{error}</Text> : null}

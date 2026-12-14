@@ -2,6 +2,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
 jest.mock('../src/components/Icon', () => () => null);
+jest.mock('../src/components/MapPickerModal', () => () => null);
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }) => children }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: ({ children }) => children }));
 jest.mock('react-native-svg', () => {

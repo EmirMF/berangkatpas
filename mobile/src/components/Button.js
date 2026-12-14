@@ -17,7 +17,7 @@ export default function Button({ title, onPress, variant = 'primary', icon, disa
     outline: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderStrong },
     dim: { opacity: 0.5 },
     pressed: { opacity: 0.85 },
-    text: { fontSize: 16, fontWeight: '700' },
+    text: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
   }));
   const fg = {
     primary: c.onPrimary,
@@ -37,7 +37,7 @@ export default function Button({ title, onPress, variant = 'primary', icon, disa
       style={({ pressed }) => [s.base, s[size], s[variant], pressed && s.pressed, disabled && s.dim]}
     >
       {icon ? <Icon name={icon} size={20} color={fg} /> : null}
-      <Text style={[s.text, size === 'sm' && { fontSize: 13 }, { color: fg }]}>{title}</Text>
+      <Text style={[s.text, size === 'sm' && { fontSize: 13, lineHeight: 18 }, { color: fg }]}>{title}</Text>
     </Pressable>
   );
 }

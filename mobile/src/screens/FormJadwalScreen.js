@@ -10,6 +10,7 @@ import Wash from '../components/Wash';
 import PlacePicker from '../components/PlacePicker';
 import Segmented from '../components/Segmented';
 import Stepper from '../components/Stepper';
+import Icon from '../components/Icon';
 import ScreenHeader from '../components/ScreenHeader';
 import useForm from '../hooks/useForm';
 import { api, friendlyMessage } from '../services/ApiService';
@@ -20,13 +21,27 @@ import { useAuth } from '../context/AuthContext';
 import { buildSchedulePayload, prefillToForm, scheduleToForm, validateSchedule } from '../utils/validators';
 import { DAY_SHORT, todayJakarta } from '../utils/time';
 import { useStyles } from '../theme';
-import { hairline, softShadow } from '../theme/effects';
+import { hairline, softShadow, warnText } from '../theme/effects';
 
 const MODES = [
   { key: 'walk', label: 'Jalan kaki', icon: 'directions-walk' },
   { key: 'motorcycle', label: 'Motor', icon: 'two-wheeler' },
   { key: 'car', label: 'Mobil', icon: 'directions-car' },
 ];
+
+function SectionHead({ icon, bg, fg, title, sub, s }) {
+  return (
+    <View style={s.head}>
+      <View style={[s.headIcon, { backgroundColor: bg }]}>
+        <Icon name={icon} size={20} color={fg} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={s.headTitle}>{title}</Text>
+        {sub ? <Text style={s.note}>{sub}</Text> : null}
+      </View>
+    </View>
+  );
+}
 
 export default function FormJadwalScreen({ navigation, route }) {
   const editing = route.params?.schedule || null;
@@ -35,8 +50,13 @@ export default function FormJadwalScreen({ navigation, route }) {
   const [serverError, setServerError] = useState('');
   const { c, s } = useStyles((c) => ({
     screen: { flex: 1, backgroundColor: c.bg },
-    content: { padding: 20, paddingTop: 24, paddingBottom: 40, gap: 24 },
+    content: { padding: 20, paddingTop: 24, paddingBottom: 40, gap: 14 },
     group: { gap: 8 },
+    card: { backgroundColor: c.surface, borderRadius: 24, padding: 16, gap: 12, borderWidth: 1, borderColor: hairline(c), ...softShadow },
+    head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    headIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+    headTitle: { fontSize: 15, lineHeight: 22, fontWeight: '800' },
+    lead: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: c.inkMuted, paddingHorizontal: 4 },
     label: { fontSize: 13, lineHeight: 20, fontWeight: '700' },
     timeBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 72, backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderStrong, borderRadius: 20, paddingHorizontal: 20 },
     timeInput: { flex: 1, fontSize: 40, lineHeight: 48, color: c.ink, fontFamily: 'PlusJakartaSans_800ExtraBold', letterSpacing: -1, padding: 0 },
@@ -48,12 +68,12 @@ export default function FormJadwalScreen({ navigation, route }) {
     divider: { height: 1, backgroundColor: hairline(c) },
     pair: { flexDirection: 'row', gap: 10 },
     nameBox: { flex: 1, minWidth: 0, backgroundColor: c.surface, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderColor: hairline(c), ...softShadow },
-    timeCard: { width: 132, backgroundColor: c.primaryTint, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12 },
+    timeCard: { width: 132, backgroundColor: c.accentTint, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12 },
     cap: { fontSize: 11, lineHeight: 16, fontWeight: '700', color: c.inkMuted, letterSpacing: 0.5 },
     nameInput: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
-    timeInput2: { fontSize: 24, lineHeight: 30, color: c.primaryText, padding: 0, fontFamily: 'PlusJakartaSans_800ExtraBold' },
-    prepCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: c.surface, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderColor: hairline(c), ...softShadow },
-    prepTitle: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
+    timeInput2: { fontSize: 24, lineHeight: 30, color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_800ExtraBold' },
+    prepCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: c.surface, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 14, borderWidth: 1, borderColor: hairline(c), ...softShadow },
+    prepTitle: { fontSize: 15, lineHeight: 22, fontWeight: '800' },
   }));
 
   const form = useForm(
@@ -134,6 +154,8 @@ export default function FormJadwalScreen({ navigation, route }) {
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         {serverError ? <Banner tone="danger" icon="error-outline" text={serverError} /> : null}
 
+        <Text style={s.lead}>Isi tujuan dan jam tiba, jam berangkatnya kami hitung.</Text>
+
         <View style={s.places}>
           <PlacePicker compact tone="primary" label="DARI" value={values.origin} onChange={(p) => setValue('origin', p)} error={errors.origin} allowGps />
           <View style={s.divider} />
@@ -154,7 +176,7 @@ export default function FormJadwalScreen({ navigation, route }) {
             />
           </View>
           <View style={s.timeCard}>
-            <Text style={[s.cap, { color: c.primaryText }]}>TIBA PUKUL</Text>
+            <Text style={[s.cap, { color: warnText(c) }]}>TIBA PUKUL</Text>
             <TextInput
               style={s.timeInput2}
               value={values.arrivalTime}
@@ -170,15 +192,16 @@ export default function FormJadwalScreen({ navigation, route }) {
         {errors.title ? <Text style={s.error}>{errors.title}</Text> : null}
         {errors.arrivalTime ? <Text style={s.error}>{errors.arrivalTime}</Text> : null}
 
-        <View style={s.group}>
-          <Text style={s.label}>Moda</Text>
+        <View style={s.card}>
+          <SectionHead s={s} icon="commute" bg={c.successTint} fg={c.success} title="Moda" sub="Estimasi mengikuti moda" />
           <Segmented options={MODES} value={values.mode} onChange={(m) => setValue('mode', m)} />
           {values.mode === 'motorcycle' ? (
             <Text style={s.note}>Estimasi motor memakai profil rute mobil, jadi hanya perkiraan.</Text>
           ) : null}
         </View>
 
-        <View style={[s.group, { gap: 16 }]}>
+        <View style={s.card}>
+          <SectionHead s={s} icon="event-repeat" bg={c.secondaryTint} fg={c.secondaryText} title="Ulangi" sub="Pilih hari atau sekali jalan" />
           <View style={s.row}>
             <Chip soft label="Berulang" selected={values.repeat === 'weekly'} onPress={() => setValue('repeat', 'weekly')} />
             <Chip soft label="Sekali jalan" selected={values.repeat === 'once'} onPress={() => setValue('repeat', 'once')} />
@@ -207,6 +230,9 @@ export default function FormJadwalScreen({ navigation, route }) {
 
         <View>
           <View style={s.prepCard}>
+            <View style={[s.headIcon, { backgroundColor: c.accentTint }]}>
+              <Icon name="alarm" size={20} color={warnText(c)} />
+            </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={s.prepTitle}>Waktu bersiap</Text>
               <Text style={s.note}>Sebelum berangkat, 0 sampai 120 menit</Text>
