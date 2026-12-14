@@ -43,6 +43,11 @@
         "expo-notifications",
         { "icon": "./assets/android-icon-monochrome.png", "color": "#0272db" }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2d785c2d-cbd7-42b0-976f-d16ced23c4ed"
+      }
+    }
   }
 }
