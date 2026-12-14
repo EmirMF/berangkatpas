@@ -165,8 +165,8 @@ export function buildLocalPrefill({ place, origin, mode, arrivalTime, date }) {
 }
 
 export function validClock(value) {
-  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || '').trim());
-  return m ? `${m[1]}:${m[2]}` : null;
+  const m = /^([1-9]|[01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || '').trim());
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
 }
 
 export function safeImageUrl(url) {

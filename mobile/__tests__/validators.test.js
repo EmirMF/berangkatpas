@@ -3,6 +3,7 @@ import {
   validateRegister,
   validateSchedule,
   buildSchedulePayload,
+  normalizeTime,
 } from '../src/utils/validators';
 
 const place = { lat: -6.9, lng: 107.6, label: 'Rumah' };
@@ -46,10 +47,20 @@ describe('validateSchedule', () => {
     expect(e.origin).toBeTruthy();
     expect(e.destination).toBeTruthy();
   });
-  test('jam harus HH:mm', () => {
-    expect(validateSchedule({ ...base, arrivalTime: '8:00' }).arrivalTime).toBeTruthy();
-    expect(validateSchedule({ ...base, arrivalTime: '24:00' }).arrivalTime).toBeTruthy();
+  test('jam menerima H:mm dan HH:mm', () => {
+    expect(validateSchedule({ ...base, arrivalTime: '8:00' }).arrivalTime).toBeUndefined();
+    expect(validateSchedule({ ...base, arrivalTime: '08:00' }).arrivalTime).toBeUndefined();
+    expect(validateSchedule({ ...base, arrivalTime: '13:05' }).arrivalTime).toBeUndefined();
     expect(validateSchedule({ ...base, arrivalTime: '23:59' }).arrivalTime).toBeUndefined();
+    expect(validateSchedule({ ...base, arrivalTime: '00:30' }).arrivalTime).toBeUndefined();
+  });
+  test('jam satu digit tidak boleh 0 dan menit wajib dua digit', () => {
+    expect(validateSchedule({ ...base, arrivalTime: '0:30' }).arrivalTime).toBeTruthy();
+    expect(validateSchedule({ ...base, arrivalTime: '8:5' }).arrivalTime).toBeTruthy();
+    expect(validateSchedule({ ...base, arrivalTime: '24:00' }).arrivalTime).toBeTruthy();
+    expect(validateSchedule({ ...base, arrivalTime: '7:60' }).arrivalTime).toBeTruthy();
+    expect(validateSchedule({ ...base, arrivalTime: '' }).arrivalTime).toBeTruthy();
+    expect(validateSchedule({ ...base, arrivalTime: 'abc' }).arrivalTime).toBeTruthy();
   });
   test('berulang tanpa hari ditolak', () => {
     expect(validateSchedule({ ...base, weekdays: [] }).weekdays).toBeTruthy();
@@ -70,7 +81,26 @@ describe('validateSchedule', () => {
   });
 });
 
+describe('normalizeTime', () => {
+  test('menambah nol di depan jam satu digit', () => {
+    expect(normalizeTime('8:00')).toBe('08:00');
+    expect(normalizeTime(' 7:30 ')).toBe('07:30');
+  });
+  test('format dua digit dibiarkan', () => {
+    expect(normalizeTime('08:00')).toBe('08:00');
+    expect(normalizeTime('13:45')).toBe('13:45');
+  });
+  test('nilai tidak valid dikembalikan apa adanya', () => {
+    expect(normalizeTime('0:30')).toBe('0:30');
+    expect(normalizeTime('')).toBe('');
+    expect(normalizeTime(undefined)).toBe('');
+  });
+});
+
 describe('buildSchedulePayload', () => {
+  test('jam satu digit dikirim sebagai HH:mm', () => {
+    expect(buildSchedulePayload({ ...base, arrivalTime: '8:05' }).arrivalTime).toBe('08:05');
+  });
   test('berulang hanya mengirim weekdays, tanpa date', () => {
     const p = buildSchedulePayload({ ...base, weekdays: [3, 1] });
     expect(p.weekdays).toEqual([1, 3]);

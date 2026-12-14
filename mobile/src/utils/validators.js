@@ -25,13 +25,20 @@ function validPlace(p) {
   return Boolean(p) && Number.isFinite(p.lat) && Number.isFinite(p.lng);
 }
 
+const TIME_PATTERN = /^([1-9]|[01]\d|2[0-3]):[0-5]\d$/;
+
+export function normalizeTime(value) {
+  const text = String(value ?? '').trim();
+  return TIME_PATTERN.test(text) ? text.padStart(5, '0') : text;
+}
+
 export function validateSchedule(values) {
   const errors = {};
   if ((values.title || '').trim().length > 80) errors.title = 'Judul maksimal 80 karakter';
   if (!validPlace(values.origin)) errors.origin = 'Pilih lokasi asal';
   if (!validPlace(values.destination)) errors.destination = 'Pilih lokasi tujuan';
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(values.arrivalTime || '')) {
-    errors.arrivalTime = 'Format jam HH:mm, contoh 08:00';
+  if (!TIME_PATTERN.test(String(values.arrivalTime || '').trim())) {
+    errors.arrivalTime = 'Format jam H:mm atau HH:mm, contoh 8:00 atau 08:00';
   }
   if (!['walk', 'motorcycle', 'car'].includes(values.mode)) errors.mode = 'Pilih moda perjalanan';
   if (values.repeat === 'weekly') {
@@ -60,7 +67,7 @@ export function buildSchedulePayload(values) {
     ...(title ? { title } : {}),
     origin: cleanPlace(values.origin),
     destination: cleanPlace(values.destination),
-    arrivalTime: values.arrivalTime,
+    arrivalTime: normalizeTime(values.arrivalTime),
     mode: values.mode,
     preparationMinutes: prep === '' ? 0 : Number(prep),
   };

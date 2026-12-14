@@ -161,7 +161,9 @@ describe('status buka dan prefill', () => {
 
   test('validClock, normalizePlace, distanceLabel', () => {
     expect(validClock('09:30')).toBe('09:30');
-    expect(validClock('9:30')).toBeNull();
+    expect(validClock('9:30')).toBe('09:30');
+    expect(validClock('0:30')).toBeNull();
+    expect(validClock('09:5')).toBeNull();
     expect(validClock('24:00')).toBeNull();
     expect(normalizePlace({ id: 1 })).toBeNull();
     expect(normalizePlace({ id: 1, nama: 'A', fasilitasKhusus: 'bukan array' }).fasilitasKhusus).toEqual([]);

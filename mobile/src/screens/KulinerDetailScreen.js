@@ -184,7 +184,7 @@ export default function KulinerDetailScreen({ navigation, route }) {
               <View style={{ marginTop: 12 }}>
                 <Button title="Cek jam berangkat" icon="schedule" variant="outline" disabled={!canCheck} onPress={goPlan} />
               </View>
-              {!clock ? <Text style={s.planNote}>Isi jam tiba dengan format JJ:MM, misalnya 12:00.</Text> : null}
+              {!clock ? <Text style={s.planNote}>Format jam tiba H:mm atau HH:mm, misalnya 8:00 atau 12:00.</Text> : null}
               {!origin ? (
                 <Text style={s.planNote}>
                   {loc.status === 'loading' ? 'Mencari posisimu…' : 'Posisimu belum diketahui. Kamu bisa memilih lokasi awal di halaman berikutnya.'}
