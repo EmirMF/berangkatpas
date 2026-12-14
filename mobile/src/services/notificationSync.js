@@ -69,7 +69,6 @@ export async function ensurePermission(ask = true) {
 
 function dateTrigger(at) {
   const date = new Date(at);
-  /** @type {import('expo-notifications').DateTriggerInput} */
   const base = { type: SchedulableTriggerInputTypes.DATE, date };
   return useCustomChannel ? { ...base, channelId: CHANNEL_ID } : base;
 }
@@ -143,7 +142,6 @@ export async function clearAllReminders() {
   try {
     await cancelAllScheduledNotificationsAsync();
   } catch {
-    return;
   }
   await writeStore({});
 }

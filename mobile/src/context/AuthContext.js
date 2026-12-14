@@ -29,9 +29,7 @@ export function AuthProvider({ children }) {
     await clearCache();
     try {
       await AsyncStorage.removeItem(USER_KEY);
-    } catch {
-      return;
-    }
+    } catch {}
     await clearAllReminders();
   }, []);
 
