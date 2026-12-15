@@ -105,6 +105,35 @@ describe('FormJadwalScreen: jadwal baru', () => {
   });
 });
 
+describe('FormJadwalScreen: tanggal sekali jalan', () => {
+  test('tanggal dipilih lewat kalender, bukan diketik', async () => {
+    const { t } = await mount({ prefill: { destination: DEST, repeat: 'once', date: '2099-01-10' } });
+    const field = t.root.findAll((n) => n.props.accessibilityLabel === 'Tanggal perjalanan' && typeof n.props.onPress === 'function');
+    expect(field.length).toBeGreaterThan(0);
+    expect(text(t)).toContain('10 Jan 2099');
+    act(() => t.unmount());
+  });
+
+  test('tanggal yang sudah lewat ditolak dan tidak dikirim ke server', async () => {
+    const { t } = await mount({ prefill: { destination: DEST, origin: ORIGIN, repeat: 'once', date: '2020-01-10' } });
+    await pressButton(t, 'Simpan');
+    expect(text(t)).toContain('Tanggal sudah lewat');
+    expect(api.createSchedule).not.toHaveBeenCalled();
+    act(() => t.unmount());
+  });
+});
+
+describe('FormJadwalScreen: jam sekali jalan', () => {
+  test('hari ini dengan jam yang sudah lewat ditolak', async () => {
+    const { todayJakarta } = require('../src/utils/time');
+    const { t } = await mount({ prefill: { destination: DEST, origin: ORIGIN, repeat: 'once', date: todayJakarta(), arrivalTime: '00:00' } });
+    expect(text(t)).toContain('Jam tiba itu sudah lewat');
+    await pressButton(t, 'Simpan');
+    expect(api.createSchedule).not.toHaveBeenCalled();
+    act(() => t.unmount());
+  });
+});
+
 describe('FormJadwalScreen: ubah jadwal', () => {
   const schedule = {
     id: 's9',

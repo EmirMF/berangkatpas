@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { View, ScrollView, Alert, TextInput } from 'react-native';
+import { View, ScrollView, Alert, TextInput, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/Text';
 import Button from '../components/Button';
-import CustomInput from '../components/CustomInput';
+import DatePickerSheet from '../components/DatePickerSheet';
 import Chip from '../components/Chip';
 import Banner from '../components/Banner';
 import Wash from '../components/Wash';
@@ -18,10 +18,14 @@ import { syncReminders } from '../services/notificationSync';
 import { getProfile } from '../services/profileStore';
 import { accountKey } from '../utils/account';
 import { useAuth } from '../context/AuthContext';
-import { buildSchedulePayload, prefillToForm, scheduleToForm, validateSchedule } from '../utils/validators';
-import { DAY_SHORT, todayJakarta } from '../utils/time';
+import { buildSchedulePayload, normalizeTime, prefillToForm, scheduleToForm, validateSchedule } from '../utils/validators';
+import { arrivalPassed } from '../utils/partner';
+import { DAY_SHORT, formatDate, todayJakarta } from '../utils/time';
 import { useStyles } from '../theme';
 import { hairline, softShadow, warnText } from '../theme/effects';
+
+const TIME_OK = /^([1-9]|[01]\d|2[0-3]):[0-5]\d$/;
+const PASSED_TIME = 'Jam tiba itu sudah lewat. Pilih jam yang lebih akhir atau tanggal lain.';
 
 const MODES = [
   { key: 'walk', label: 'Jalan kaki', icon: 'directions-walk' },
@@ -48,6 +52,7 @@ export default function FormJadwalScreen({ navigation, route }) {
   const prefill = !editing ? route.params?.prefill || null : null;
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState('');
+  const [dateOpen, setDateOpen] = useState(false);
   const { c, s } = useStyles((c) => ({
     screen: { flex: 1, backgroundColor: c.bg },
     content: { padding: 20, paddingTop: 24, paddingBottom: 40, gap: 14 },
@@ -73,8 +78,14 @@ export default function FormJadwalScreen({ navigation, route }) {
     nameInput: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
     timeInput2: { fontSize: 24, lineHeight: 30, color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_800ExtraBold' },
     prepCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: c.surface, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 14, borderWidth: 1, borderColor: hairline(c), ...softShadow },
+    dateField: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, borderWidth: 1, borderColor: c.border, borderRadius: 20, paddingHorizontal: 16, backgroundColor: c.surface },
+    dateErr: { borderColor: c.danger, borderWidth: 2 },
+    dateText: { flex: 1, fontSize: 15, lineHeight: 22, fontWeight: '600' },
     prepTitle: { fontSize: 15, lineHeight: 22, fontWeight: '800' },
   }));
+
+  const isUnchanged = (v) =>
+    Boolean(editing) && v.date === editing.date && normalizeTime(v.arrivalTime) === editing.arrivalTime;
 
   const form = useForm(
     editing
@@ -91,9 +102,22 @@ export default function FormJadwalScreen({ navigation, route }) {
           preparationMinutes: '15',
           ...(prefill ? prefillToForm(prefill) : {}),
         },
-    validateSchedule
+    (v) => {
+      const e = validateSchedule(v);
+      if (v.repeat === 'once' && !e.date && !e.arrivalTime && !isUnchanged(v)) {
+        if (v.date < todayJakarta()) e.date = 'Tanggal sudah lewat. Pilih hari ini atau sesudahnya.';
+        else if (arrivalPassed(v.date, normalizeTime(v.arrivalTime))) e.arrivalTime = PASSED_TIME;
+      }
+      return e;
+    }
   );
   const { values, errors, setValue } = form;
+  const timePassed =
+    values.repeat === 'once' &&
+    TIME_OK.test(String(values.arrivalTime || '').trim()) &&
+    values.date >= todayJakarta() &&
+    !isUnchanged(values) &&
+    arrivalPassed(values.date, normalizeTime(values.arrivalTime));
   const { user } = useAuth();
   const userKey = accountKey(user);
   useEffect(() => {
@@ -191,6 +215,7 @@ export default function FormJadwalScreen({ navigation, route }) {
         </View>
         {errors.title ? <Text style={s.error}>{errors.title}</Text> : null}
         {errors.arrivalTime ? <Text style={s.error}>{errors.arrivalTime}</Text> : null}
+        {!errors.arrivalTime && timePassed ? <Text style={s.error}>{PASSED_TIME}</Text> : null}
 
         <View style={s.card}>
           <SectionHead s={s} icon="commute" bg={c.successTint} fg={c.success} title="Moda" sub="Estimasi mengikuti moda" />
@@ -204,7 +229,10 @@ export default function FormJadwalScreen({ navigation, route }) {
           <SectionHead s={s} icon="event-repeat" bg={c.secondaryTint} fg={c.secondaryText} title="Ulangi" sub="Pilih hari atau sekali jalan" />
           <View style={s.row}>
             <Chip soft label="Berulang" selected={values.repeat === 'weekly'} onPress={() => setValue('repeat', 'weekly')} />
-            <Chip soft label="Sekali jalan" selected={values.repeat === 'once'} onPress={() => setValue('repeat', 'once')} />
+            <Chip soft label="Sekali jalan" selected={values.repeat === 'once'} onPress={() => {
+              setValue('repeat', 'once');
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(values.date || '')) setValue('date', todayJakarta());
+            }} />
           </View>
           {values.repeat === 'weekly' ? (
             <>
@@ -216,15 +244,29 @@ export default function FormJadwalScreen({ navigation, route }) {
               {errors.weekdays ? <Text style={s.error}>{errors.weekdays}</Text> : null}
             </>
           ) : (
-            <CustomInput
-              icon="event"
-              placeholder="2026-11-25"
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
-              value={values.date}
-              onChangeText={form.handleChange('date')}
-              error={errors.date}
-            />
+            <View style={{ gap: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tanggal perjalanan"
+                onPress={() => setDateOpen(true)}
+                style={[s.dateField, errors.date && s.dateErr]}
+              >
+                <Icon name="event" size={20} color={c.inkMuted} />
+                <Text style={s.dateText}>{formatDate(values.date)}</Text>
+                <Icon name="expand-more" size={20} color={c.inkMuted} />
+              </Pressable>
+              {errors.date ? <Text style={s.error}>{errors.date}</Text> : null}
+              <DatePickerSheet
+                visible={dateOpen}
+                value={values.date}
+                min={todayJakarta()}
+                onPick={(d) => {
+                  setValue('date', d);
+                  setDateOpen(false);
+                }}
+                onClose={() => setDateOpen(false)}
+              />
+            </View>
           )}
         </View>
 
