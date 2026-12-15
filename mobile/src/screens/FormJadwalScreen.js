@@ -18,13 +18,13 @@ import { syncReminders } from '../services/notificationSync';
 import { getProfile } from '../services/profileStore';
 import { accountKey } from '../utils/account';
 import { useAuth } from '../context/AuthContext';
-import { buildSchedulePayload, normalizeTime, prefillToForm, scheduleToForm, validateSchedule } from '../utils/validators';
+import { TIME_PATTERN, buildSchedulePayload, normalizeTime, prefillToForm, scheduleToForm, validateSchedule } from '../utils/validators';
 import { arrivalPassed } from '../utils/partner';
 import { DAY_SHORT, formatDate, todayJakarta } from '../utils/time';
 import { useStyles } from '../theme';
 import { hairline, softShadow, warnText } from '../theme/effects';
 
-const TIME_OK = /^([1-9]|[01]\d|2[0-3]):[0-5]\d$/;
+const TIME_OK = TIME_PATTERN;
 const PASSED_TIME = 'Jam tiba itu sudah lewat. Pilih jam yang lebih akhir atau tanggal lain.';
 
 const MODES = [
@@ -75,8 +75,8 @@ export default function FormJadwalScreen({ navigation, route }) {
     nameBox: { flex: 1, minWidth: 0, backgroundColor: c.surface, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderColor: hairline(c), ...softShadow },
     timeCard: { width: 132, backgroundColor: c.accentTint, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12 },
     cap: { fontSize: 11, lineHeight: 16, fontWeight: '700', color: c.inkMuted, letterSpacing: 0.5 },
-    nameInput: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
-    timeInput2: { fontSize: 24, lineHeight: 30, color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_800ExtraBold' },
+    nameInput: { fontSize: 16, lineHeight: 22, includeFontPadding: false, textAlignVertical: 'center', fontWeight: '700', color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
+    timeInput2: { fontSize: 24, lineHeight: 30, includeFontPadding: false, textAlignVertical: 'center', color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_800ExtraBold' },
     prepCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: c.surface, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 14, borderWidth: 1, borderColor: hairline(c), ...softShadow },
     dateField: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, borderWidth: 1, borderColor: c.border, borderRadius: 20, paddingHorizontal: 16, backgroundColor: c.surface },
     dateErr: { borderColor: c.danger, borderWidth: 2 },

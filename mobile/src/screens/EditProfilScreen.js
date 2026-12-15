@@ -41,7 +41,7 @@ export default function EditProfilScreen({ navigation }) {
     avatarNote: { fontSize: 12, lineHeight: 16, color: c.inkMuted },
     box: { backgroundColor: c.surface, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderColor: hairline(c), ...softShadow },
     cap: { fontSize: 11, lineHeight: 16, fontWeight: '700', color: c.inkMuted, letterSpacing: 0.5 },
-    input: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
+    input: { fontSize: 16, lineHeight: 22, includeFontPadding: false, textAlignVertical: 'center', fontWeight: '700', color: c.ink, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
     lockRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     lockText: { flex: 1, fontSize: 15, lineHeight: 22, fontWeight: '600', color: c.inkMuted },
     hint: { fontSize: 12, lineHeight: 18, color: c.inkMuted, marginTop: 4 },

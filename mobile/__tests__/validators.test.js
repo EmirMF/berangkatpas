@@ -54,8 +54,11 @@ describe('validateSchedule', () => {
     expect(validateSchedule({ ...base, arrivalTime: '23:59' }).arrivalTime).toBeUndefined();
     expect(validateSchedule({ ...base, arrivalTime: '00:30' }).arrivalTime).toBeUndefined();
   });
-  test('jam satu digit tidak boleh 0 dan menit wajib dua digit', () => {
-    expect(validateSchedule({ ...base, arrivalTime: '0:30' }).arrivalTime).toBeTruthy();
+  test('jam satu digit boleh 0 sampai 9, menit wajib dua digit, rentang 00:00 sampai 23:59', () => {
+    expect(validateSchedule({ ...base, arrivalTime: '0:00' }).arrivalTime).toBeUndefined();
+    expect(validateSchedule({ ...base, arrivalTime: '0:30' }).arrivalTime).toBeUndefined();
+    expect(validateSchedule({ ...base, arrivalTime: '1:00' }).arrivalTime).toBeUndefined();
+    expect(validateSchedule({ ...base, arrivalTime: '24:59' }).arrivalTime).toBeTruthy();
     expect(validateSchedule({ ...base, arrivalTime: '8:5' }).arrivalTime).toBeTruthy();
     expect(validateSchedule({ ...base, arrivalTime: '24:00' }).arrivalTime).toBeTruthy();
     expect(validateSchedule({ ...base, arrivalTime: '7:60' }).arrivalTime).toBeTruthy();
@@ -90,8 +93,9 @@ describe('normalizeTime', () => {
     expect(normalizeTime('08:00')).toBe('08:00');
     expect(normalizeTime('13:45')).toBe('13:45');
   });
-  test('nilai tidak valid dikembalikan apa adanya', () => {
-    expect(normalizeTime('0:30')).toBe('0:30');
+  test('jam 0 satu digit dinormalkan, nilai tidak valid dikembalikan apa adanya', () => {
+    expect(normalizeTime('0:30')).toBe('00:30');
+    expect(normalizeTime('24:59')).toBe('24:59');
     expect(normalizeTime('')).toBe('');
     expect(normalizeTime(undefined)).toBe('');
   });
@@ -117,5 +121,20 @@ describe('buildSchedulePayload', () => {
     const p = buildSchedulePayload({ ...base, title: '  ', preparationMinutes: '' });
     expect('title' in p).toBe(false);
     expect(p.preparationMinutes).toBe(0);
+  });
+});
+
+describe('batas jam 00:00 sampai 23:59 sama di form dan Jelajah', () => {
+  const { validateSchedule: vs } = require('../src/utils/validators');
+  const { validClock } = require('../src/utils/partner');
+  const ok = ['0:00', '00:00', '0:59', '1:00', '01:00', '9:59', '10:00', '12:30', '23:59'];
+  const bad = ['24:00', '23:60', '7:5', '', '-1:00', '1:0', '001:00', 'ab:cd', '2400'];
+  test.each(ok)('%s diterima oleh form dan Jelajah', (v) => {
+    expect(vs({ ...base, arrivalTime: v }).arrivalTime).toBeUndefined();
+    expect(validClock(v)).toBe(normalizeTime(v));
+  });
+  test.each(bad)('%p ditolak oleh form dan Jelajah', (v) => {
+    expect(vs({ ...base, arrivalTime: v }).arrivalTime).toBeDefined();
+    expect(validClock(v)).toBeNull();
   });
 });

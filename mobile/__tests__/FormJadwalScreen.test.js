@@ -180,3 +180,30 @@ describe('FormJadwalScreen: ubah jadwal', () => {
     act(() => t.unmount());
   });
 });
+
+describe('FormJadwalScreen: batas jam', () => {
+  const typeTime = (t, v) => act(() => t.root.findAllByProps({ accessibilityLabel: 'Harus tiba pukul (WIB)' })[0].props.onChangeText(v));
+
+  test('0:05 hari ini langsung ditandai lewat dan 24:00 ditolak', async () => {
+    const { todayJakarta } = require('../src/utils/time');
+    const { t } = await mount({ prefill: { destination: DEST, origin: ORIGIN, repeat: 'once', date: todayJakarta() } });
+    await typeTime(t, '23:59');
+    expect(text(t)).not.toContain('Jam tiba itu sudah lewat');
+    await typeTime(t, '0:05');
+    expect(text(t)).toContain('Jam tiba itu sudah lewat');
+    await typeTime(t, '24:00');
+    await pressButton(t, 'Simpan');
+    expect(text(t)).toContain('Format jam H:mm atau HH:mm');
+    expect(api.createSchedule).not.toHaveBeenCalled();
+    act(() => t.unmount());
+  });
+
+  test('0:05 pada tanggal depan disimpan sebagai 00:05', async () => {
+    api.createSchedule.mockResolvedValue({ id: 's1' });
+    const { t } = await mount({ prefill: { destination: DEST, origin: ORIGIN, repeat: 'once', date: '2099-01-10' } });
+    await typeTime(t, '0:05');
+    await pressButton(t, 'Simpan');
+    expect(api.createSchedule).toHaveBeenCalledWith(expect.objectContaining({ arrivalTime: '00:05', date: '2099-01-10' }));
+    act(() => t.unmount());
+  });
+});

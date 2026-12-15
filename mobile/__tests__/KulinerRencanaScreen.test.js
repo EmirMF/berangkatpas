@@ -203,4 +203,15 @@ describe('KulinerRencanaScreen', () => {
     expect(texts(t.toJSON()).join(' ')).toContain('sudah lewat');
     act(() => t.unmount());
   });
+
+  test('format jam salah menampilkan petunjuk, tidak memanggil server, dan tombol jadwalkan nonaktif', async () => {
+    api.planCulinaryTrip.mockResolvedValue(plan);
+    const t = await mount({ arrival: '12:00' });
+    api.planCulinaryTrip.mockClear();
+    await act(async () => t.root.findAllByProps({ accessibilityLabel: 'Jam tiba' })[0].props.onChangeText('25:99'));
+    await wait();
+    expect(texts(t.toJSON()).join(' ')).toContain('Format jam H:mm atau HH:mm');
+    expect(api.planCulinaryTrip).not.toHaveBeenCalled();
+    expect(t.root.findAllByProps({ title: 'Jadwalkan perjalanan' })[0].props.disabled).toBe(true);
+  });
 });

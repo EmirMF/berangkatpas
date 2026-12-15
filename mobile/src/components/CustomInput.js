@@ -9,7 +9,7 @@ export default function CustomInput({ label, error, icon, ...rest }) {
     label: { fontSize: 13, lineHeight: 20, fontWeight: '700' },
     field: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, borderWidth: 1, borderColor: c.border, borderRadius: 20, paddingHorizontal: 16, backgroundColor: c.surface },
     err: { borderColor: c.danger, borderWidth: 2 },
-    input: { flex: 1, fontSize: 15, color: c.ink, paddingVertical: 12, fontFamily: 'PlusJakartaSans_400Regular' },
+    input: { flex: 1, fontSize: 15, lineHeight: 20, includeFontPadding: false, textAlignVertical: 'center', color: c.ink, paddingVertical: 12, fontFamily: 'PlusJakartaSans_400Regular' },
     error: { fontSize: 12, lineHeight: 16, color: c.danger },
   }));
   return (

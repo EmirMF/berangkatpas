@@ -5,6 +5,7 @@ import Segmented from './Segmented';
 import Icon from './Icon';
 import DatePickerSheet from './DatePickerSheet';
 import { formatDate, todayJakarta } from '../utils/time';
+import { validClock } from '../utils/partner';
 import { useStyles } from '../theme';
 
 export const PLAN_MODES = [
@@ -21,10 +22,11 @@ export default function PlanInputs({ date, onDate, arrival, onArrival, mode, onM
     box: { width: 104, backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
     cap: { fontSize: 11, lineHeight: 14, fontWeight: '700', color: c.onPrimary, opacity: 0.85 },
     value: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: c.onPrimary },
-    input: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: c.onPrimary, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
+    input: { fontSize: 15, lineHeight: 20, includeFontPadding: false, textAlignVertical: 'center', fontWeight: '700', color: c.onPrimary, padding: 0, fontFamily: 'PlusJakartaSans_700Bold' },
     warn: { marginTop: 8, fontSize: 12, lineHeight: 16, fontWeight: '600', color: c.onPrimary },
   }));
   const today = todayJakarta();
+  const badFormat = String(arrival || '').length >= 4 && !validClock(arrival);
   return (
     <View>
       <View style={s.row}>
@@ -50,7 +52,8 @@ export default function PlanInputs({ date, onDate, arrival, onArrival, mode, onM
       <View style={{ marginTop: 10 }}>
         <Segmented options={PLAN_MODES} value={mode} onChange={onMode} />
       </View>
-      {passed ? <Text style={s.warn}>Jam tiba itu sudah lewat. Pilih tanggal atau jam yang lebih akhir.</Text> : null}
+      {badFormat ? <Text style={s.warn}>Format jam H:mm atau HH:mm, contoh 8:00 atau 08:00.</Text> : null}
+      {passed && !badFormat ? <Text style={s.warn}>Jam tiba itu sudah lewat. Pilih tanggal atau jam yang lebih akhir.</Text> : null}
       <DatePickerSheet visible={open} value={date} min={today} onPick={(d) => { onDate(d); setOpen(false); }} onClose={() => setOpen(false)} />
     </View>
   );

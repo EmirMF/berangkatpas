@@ -71,7 +71,7 @@ export default function KulinerRencanaScreen({ navigation, route }) {
 
   const planned = plan.data;
   const dest = buildLocalPrefill({ place, origin, mode, arrivalTime: clock || '12:00', date })?.destination;
-  const values = { title: place.nama, origin, destination: dest, arrivalTime: clock || '', mode, repeat: 'once', date, weekdays: [], preparationMinutes: '' };
+  const values = { title: String(place.nama || '').slice(0, 80), origin, destination: dest, arrivalTime: clock || '', mode, repeat: 'once', date, weekdays: [], preparationMinutes: '' };
   const problems = validateSchedule(values);
   const canSave = Object.keys(problems).length === 0 && !passed && plan.status !== 'loading' && !saving;
 
@@ -85,7 +85,7 @@ export default function KulinerRencanaScreen({ navigation, route }) {
   };
 
   const confirmSave = () => {
-    if (!canSave) return;
+    if (!canSave || arrivalPassed(date, clock)) return;
     if (!closed) {
       save();
       return;

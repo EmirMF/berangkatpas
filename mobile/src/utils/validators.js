@@ -25,7 +25,7 @@ function validPlace(p) {
   return Boolean(p) && Number.isFinite(p.lat) && Number.isFinite(p.lng);
 }
 
-const TIME_PATTERN = /^([1-9]|[01]\d|2[0-3]):[0-5]\d$/;
+export const TIME_PATTERN = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
 export function normalizeTime(value) {
   const text = String(value ?? '').trim();

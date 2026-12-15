@@ -49,7 +49,7 @@ export default function JelajahScreen({ navigation }) {
     screen: { flex: 1, backgroundColor: c.bg },
     content: { padding: 20, paddingTop: 32, paddingBottom: TAB_SPACE + 24, gap: 14 },
     search: { height: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, borderRadius: 25, backgroundColor: c.surface, borderWidth: 1, borderColor: hairline(c), ...softShadow },
-    input: { flex: 1, alignSelf: 'stretch', paddingVertical: 0, fontSize: 14, color: c.ink, fontFamily: 'PlusJakartaSans_600SemiBold' },
+    input: { flex: 1, alignSelf: 'stretch', paddingVertical: 0, fontSize: 14, lineHeight: 20, includeFontPadding: false, textAlignVertical: 'center',  color: c.ink, fontFamily: 'PlusJakartaSans_600SemiBold' },
     chips: { gap: 8, paddingRight: 20 },
     card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.surface, borderRadius: 22, padding: 12, borderWidth: 1, borderColor: hairline(c), ...softShadow },
     thumb: { width: 64, height: 64, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
