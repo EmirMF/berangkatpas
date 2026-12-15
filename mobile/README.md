@@ -37,7 +37,7 @@ Profil `preview` dan `production` pada `eas.json` sudah memuat kedua URL HTTPS.
 npm test
 ```
 
-Jest (jest-expo) menjalankan 25 berkas uji dengan 243 kasus: klien API, sesi, validasi, logika perjalanan dan notifikasi, util waktu dan mitra, pemilih tempat dan peta, serta layar-layar utama.
+Jest (jest-expo) menjalankan 25 berkas uji dengan 246 kasus: klien API, sesi, validasi, logika perjalanan dan notifikasi, util waktu dan mitra, pemilih tempat dan peta, serta layar-layar utama.
 
 ## Struktur
 
