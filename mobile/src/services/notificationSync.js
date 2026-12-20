@@ -153,7 +153,7 @@ export async function scheduleArrivalPrompt(at, title) {
     return await scheduleNotificationAsync({
       content: {
         title: 'Sudah sampai?',
-        body: `Buka BerangkatPas dan tekan "Sudah sampai" untuk ${title || 'perjalananmu'}.`,
+        body: `Jam tiba ${title || 'perjalananmu'} sudah lewat. Ketuk untuk membuka BerangkatPas dan tandai sudah sampai.`,
         data: { type: 'arrival-prompt' },
         sound: true,
       },

@@ -120,5 +120,5 @@ export function createDepartureContext(db, cfg, { schedules, history, external, 
     items.sort((a, b) => a.recommendation.departAt.localeCompare(b.recommendation.departAt));
     res.json({ generatedAt: isoJakarta(current), items, errors });
   }));
-  return { scheduleRouter, previewRouter, manifestRouter, getForUser, listForUser };
+  return { scheduleRouter, previewRouter, manifestRouter, getForUser, listForUser, calculate, getOrCreate };
 }

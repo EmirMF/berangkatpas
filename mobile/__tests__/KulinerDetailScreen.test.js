@@ -47,6 +47,14 @@ async function mount(navigation = { navigate: jest.fn(), goBack: jest.fn() }) {
   return t;
 }
 
+function textOf(inst) {
+  return (inst.children || []).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+}
+const buttonWith = (t, label) =>
+  t.root
+    .findAll((n) => n.props && n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function' && textOf(n).includes(label))
+    .sort((a, b) => textOf(a).length - textOf(b).length)[0];
+
 const press = async (t, label) => {
   await act(async () => t.root.findByProps({ accessibilityLabel: label }).props.onPress());
 };
@@ -149,6 +157,65 @@ describe('KulinerDetailScreen', () => {
     api.getCulinaryPlace.mockRejectedValue(new Error('x'));
     const t = await mount();
     expect(texts(t.toJSON()).join(' ')).toContain('Coba lagi');
+    act(() => t.unmount());
+  });
+  test('default Sendiri: hanya tombol Cek jam berangkat yang tampil', async () => {
+    const t = await mount();
+    expect(t.root.findByProps({ accessibilityLabel: 'Sendiri' }).props.accessibilityState.selected).toBe(true);
+    expect(buttonWith(t, 'Cek jam berangkat')).toBeTruthy();
+    expect(buttonWith(t, 'Buat acara bareng')).toBeUndefined();
+    act(() => t.unmount());
+  });
+
+  test('memilih Bareng teman mengganti tombol menjadi Buat acara bareng, dan bisa kembali', async () => {
+    const t = await mount();
+    await press(t, 'Bareng teman');
+    expect(buttonWith(t, 'Buat acara bareng')).toBeTruthy();
+    expect(buttonWith(t, 'Cek jam berangkat')).toBeUndefined();
+    expect(texts(t.toJSON()).join(' ')).toContain('Tempat, tanggal, jam, dan moda ikut terisi di form acara.');
+    await press(t, 'Sendiri');
+    expect(buttonWith(t, 'Cek jam berangkat')).toBeTruthy();
+    act(() => t.unmount());
+  });
+
+  test('Buat acara bareng membawa tempat, tanggal, jam, moda, dan posisi ke FormBareng', async () => {
+    const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+    const t = await mount(navigation);
+    await press(t, 'Bareng teman');
+    await act(async () => {
+      buttonWith(t, 'Buat acara bareng').props.onPress();
+    });
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    const [name, params] = navigation.navigate.mock.calls[0];
+    expect(name).toBe('FormBareng');
+    expect(params.prefill).toMatchObject({
+      title: 'Makan di Warung Bu Imas',
+      destination: { lat: -6.89, lng: 107.61, label: 'Warung Bu Imas' },
+      arrivalTime: '12:00',
+      mode: 'walk',
+    });
+    expect(params.prefill.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    act(() => t.unmount());
+  });
+
+  test('judul prefill dipotong 80 karakter untuk tempat bernama panjang', async () => {
+    api.getCulinaryPlace.mockResolvedValue({ ...detail, place: { ...place, nama: 'N'.repeat(120) } });
+    const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+    const t = await mount(navigation);
+    await press(t, 'Bareng teman');
+    await act(async () => {
+      buttonWith(t, 'Buat acara bareng').props.onPress();
+    });
+    expect(navigation.navigate.mock.calls[0][1].prefill.title).toHaveLength(80);
+    act(() => t.unmount());
+  });
+
+  test('jam tiba tidak valid menonaktifkan kedua tombol, Sendiri maupun Bareng', async () => {
+    const t = await mount();
+    await act(async () => t.root.findByProps({ accessibilityLabel: 'Jam tiba' }).props.onChangeText('2'));
+    expect(buttonWith(t, 'Cek jam berangkat').props.accessibilityState.disabled).toBe(true);
+    await press(t, 'Bareng teman');
+    expect(buttonWith(t, 'Buat acara bareng').props.accessibilityState.disabled).toBe(true);
     act(() => t.unmount());
   });
 });

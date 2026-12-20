@@ -56,6 +56,28 @@ export function createSchedulesContext(db, requireUser) {
   function listActiveForUser(userId) {
     return db.prepare('SELECT * FROM schedules WHERE user_id=? AND active=1 ORDER BY created_at DESC').all(userId).map(dto);
   }
+  function createForUser(userId, input) {
+    const s = validateSchedule(input);
+    const id = randomUUID(); const timestamp = now();
+    db.prepare(`INSERT INTO schedules(id,user_id,origin_lat,origin_lng,destination_lat,destination_lng,arrival_time,travel_date,weekdays,mode,active,created_at,updated_at,title,origin_label,destination_label,preparation_minutes)
+      VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)`).run(id, userId, s.origin.lat, s.origin.lng, s.destination.lat, s.destination.lng,
+      s.arrivalTime, s.date, s.weekdays ? JSON.stringify(s.weekdays) : null, s.mode, timestamp, timestamp,
+      s.title, s.origin.label, s.destination.label, s.preparationMinutes);
+    return getForUser(userId, id);
+  }
+  function updateForUser(userId, id, input) {
+    getForUser(userId, id);
+    const s = validateSchedule(input);
+    db.prepare(`UPDATE schedules SET origin_lat=?,origin_lng=?,destination_lat=?,destination_lng=?,arrival_time=?,travel_date=?,weekdays=?,mode=?,title=?,origin_label=?,destination_label=?,preparation_minutes=?,active=1,updated_at=? WHERE id=? AND user_id=?`)
+      .run(s.origin.lat, s.origin.lng, s.destination.lat, s.destination.lng, s.arrivalTime, s.date,
+        s.weekdays ? JSON.stringify(s.weekdays) : null, s.mode, s.title, s.origin.label, s.destination.label, s.preparationMinutes,
+        now(), id, userId);
+    return getForUser(userId, id);
+  }
+  function deactivateForUser(userId, id) {
+    getForUser(userId, id);
+    db.prepare('UPDATE schedules SET active=0,updated_at=? WHERE id=? AND user_id=?').run(now(), id, userId);
+  }
   const router = express.Router();
   router.use(requireUser);
   router.get('/', wrap((req, res) => {
@@ -63,28 +85,15 @@ export function createSchedulesContext(db, requireUser) {
     res.json({ items: rows.map(dto) });
   }));
   router.post('/', wrap((req, res) => {
-    const s = validateSchedule(req.body);
-    const id = randomUUID(); const timestamp = now();
-    db.prepare(`INSERT INTO schedules(id,user_id,origin_lat,origin_lng,destination_lat,destination_lng,arrival_time,travel_date,weekdays,mode,active,created_at,updated_at,title,origin_label,destination_label,preparation_minutes)
-      VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)`).run(id, req.user.id, s.origin.lat, s.origin.lng, s.destination.lat, s.destination.lng,
-      s.arrivalTime, s.date, s.weekdays ? JSON.stringify(s.weekdays) : null, s.mode, timestamp, timestamp,
-      s.title, s.origin.label, s.destination.label, s.preparationMinutes);
-    res.status(201).json(getForUser(req.user.id, id));
+    res.status(201).json(createForUser(req.user.id, req.body));
   }));
   router.get('/:id', wrap((req, res) => res.json(getForUser(req.user.id, req.params.id))));
   router.put('/:id', wrap((req, res) => {
-    getForUser(req.user.id, req.params.id);
-    const s = validateSchedule(req.body);
-    db.prepare(`UPDATE schedules SET origin_lat=?,origin_lng=?,destination_lat=?,destination_lng=?,arrival_time=?,travel_date=?,weekdays=?,mode=?,title=?,origin_label=?,destination_label=?,preparation_minutes=?,active=1,updated_at=? WHERE id=? AND user_id=?`)
-      .run(s.origin.lat, s.origin.lng, s.destination.lat, s.destination.lng, s.arrivalTime, s.date,
-        s.weekdays ? JSON.stringify(s.weekdays) : null, s.mode, s.title, s.origin.label, s.destination.label, s.preparationMinutes,
-        now(), req.params.id, req.user.id);
-    res.json(getForUser(req.user.id, req.params.id));
+    res.json(updateForUser(req.user.id, req.params.id, req.body));
   }));
   router.delete('/:id', wrap((req, res) => {
-    getForUser(req.user.id, req.params.id);
-    db.prepare('UPDATE schedules SET active=0,updated_at=? WHERE id=? AND user_id=?').run(now(), req.params.id, req.user.id);
+    deactivateForUser(req.user.id, req.params.id);
     res.status(204).end();
   }));
-  return { router, getForUser, listActiveForUser, validateInput: validateSchedule, occurrenceAllowed };
+  return { router, getForUser, listActiveForUser, createForUser, updateForUser, deactivateForUser, validateInput: validateSchedule, occurrenceAllowed };
 }

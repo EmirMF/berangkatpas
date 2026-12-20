@@ -139,3 +139,69 @@ describe('ApiService', () => {
     expect(calls[0].url).toBe('http://x/api/v1/places/search?q=Jl.%20Dago%20%26%20Cihampelas');
   });
 });
+
+describe('ApiService berangkat bareng', () => {
+  const last = (calls) => calls[calls.length - 1];
+
+  test('listMeetups membaca items dan memakai token', async () => {
+    const { api, calls } = makeApi(() => res(200, { items: [{ id: 'm1' }] }));
+    expect(await api.listMeetups()).toEqual([{ id: 'm1' }]);
+    expect(last(calls).url).toBe('http://x/api/v1/meetups');
+    expect(last(calls).opts.headers.Authorization).toBe('Bearer old');
+  });
+
+  test('createMeetup dan joinMeetup mengirim POST dengan body JSON', async () => {
+    const { api, calls } = makeApi(() => res(201, { id: 'm1' }));
+    await api.createMeetup({ title: 'A' });
+    expect(last(calls).url).toBe('http://x/api/v1/meetups');
+    expect(last(calls).opts.method).toBe('POST');
+    expect(JSON.parse(last(calls).opts.body)).toEqual({ title: 'A' });
+    await api.joinMeetup({ code: 'K7M4XP' });
+    expect(last(calls).url).toBe('http://x/api/v1/meetups/join');
+    expect(JSON.parse(last(calls).opts.body)).toEqual({ code: 'K7M4XP' });
+  });
+
+  test('getMeetup, updateMeetup, deleteMeetup memakai id yang di-encode', async () => {
+    const { api, calls } = makeApi((url, opts) => (opts.method === 'DELETE' ? res(204) : res(200, { id: 'a b' })));
+    await api.getMeetup('a b');
+    expect(last(calls).url).toBe('http://x/api/v1/meetups/a%20b');
+    await api.updateMeetup('a b', { title: 'B' });
+    expect(last(calls).opts.method).toBe('PUT');
+    expect(await api.deleteMeetup('a b')).toBeNull();
+    expect(last(calls).opts.method).toBe('DELETE');
+  });
+
+  test('tamu dan anggota: URL dan metode sesuai kontrak', async () => {
+    const { api, calls } = makeApi((url, opts) => (opts.method === 'DELETE' ? res(204) : res(200, {})));
+    await api.addMeetupGuest('m1', { displayName: 'Sari' });
+    expect(last(calls).url).toBe('http://x/api/v1/meetups/m1/guests');
+    expect(last(calls).opts.method).toBe('POST');
+    await api.updateMeetupMember('m1', 'mem1', { status: 'arrived' });
+    expect(last(calls).url).toBe('http://x/api/v1/meetups/m1/members/mem1');
+    expect(last(calls).opts.method).toBe('PATCH');
+    expect(JSON.parse(last(calls).opts.body)).toEqual({ status: 'arrived' });
+    await api.removeMeetupMember('m1', 'mem1');
+    expect(last(calls).opts.method).toBe('DELETE');
+  });
+
+  test.each([
+    ['MEETUP_NOT_FOUND', 404, /tidak ditemukan/i],
+    ['MEETUP_FULL', 409, /penuh/i],
+    ['ALREADY_JOINED', 409, /sudah tergabung/i],
+    ['FORBIDDEN', 403, /pembuat acara/i],
+    ['HOST_CANNOT_LEAVE', 400, /Batalkan acara/],
+    ['INVALID_CODE', 400, /6 karakter/],
+    ['INVALID_MEETUP', 400, /acara/i],
+    ['INVALID_MEMBER', 400, /keberangkatan/i],
+    ['MEMBER_NOT_FOUND', 404, /Peserta/],
+  ])('friendlyMessage %s berbahasa Indonesia', (code, status, pattern) => {
+    const message = friendlyMessage(new ApiError(status, code, 'raw english text'));
+    expect(message).toMatch(pattern);
+    expect(message).not.toContain('raw english text');
+  });
+
+  test('error 409 dari join dilempar sebagai ApiError dengan kode aslinya', async () => {
+    const { api } = makeApi(() => res(409, ERR('MEETUP_FULL', 'full')));
+    await expect(api.joinMeetup({ code: 'K7M4XP' })).rejects.toMatchObject({ status: 409, code: 'MEETUP_FULL' });
+  });
+});
