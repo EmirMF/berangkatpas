@@ -78,5 +78,44 @@ export function openDb(path) {
       PRAGMA user_version=3;
       COMMIT;`);
   }
+  if (db.prepare('PRAGMA user_version').get().user_version < 4) {
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE IF NOT EXISTS meetups (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        host_user_id TEXT NOT NULL REFERENCES users(id),
+        title TEXT NOT NULL,
+        destination_lat REAL NOT NULL,
+        destination_lng REAL NOT NULL,
+        destination_label TEXT,
+        travel_date TEXT NOT NULL,
+        arrival_time TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_meetups_host ON meetups(host_user_id);
+      CREATE TABLE IF NOT EXISTS meetup_members (
+        id TEXT PRIMARY KEY,
+        meetup_id TEXT NOT NULL REFERENCES meetups(id),
+        user_id TEXT REFERENCES users(id),
+        schedule_id TEXT REFERENCES schedules(id),
+        display_name TEXT NOT NULL,
+        origin_lat REAL NOT NULL,
+        origin_lng REAL NOT NULL,
+        origin_label TEXT,
+        mode TEXT NOT NULL,
+        hide_origin INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'planned',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_meetup_members_meetup ON meetup_members(meetup_id);
+      CREATE INDEX IF NOT EXISTS idx_meetup_members_user ON meetup_members(user_id);
+      CREATE INDEX IF NOT EXISTS idx_meetup_members_schedule ON meetup_members(schedule_id);
+      PRAGMA user_version=4;
+      COMMIT;`);
+  }
   return db;
 }

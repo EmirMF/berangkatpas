@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: BerangkatPas API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     **BerangkatPas Core API** adalah microservice penentuan jam berangkat adaptif yang menghitung kapan pengguna perlu berangkat agar tiba tepat waktu pada jadwal sekali jalan maupun berulang.
 
@@ -48,6 +48,8 @@ tags:
     description: Mencatat waktu tiba aktual untuk mengkalibrasi cadangan waktu pribadi serta melihat riwayat rekomendasi dan umpan balik.
   - name: API Mitra
     description: Endpoint estimasi keberangkatan stateless 1-panggilan untuk kelompok mitra dengan autentikasi `X-API-Key`.
+  - name: Berangkat Bareng
+    description: Koordinasi acara kumpul grup (satu titik temu dan jam kumpul, jam berangkat terhitung per peserta sesuai asal, moda, cuaca, dan buffer pribadi; mendukung peserta berakun via kode 6 karakter maupun peserta manual/tamu).
 components:
   securitySchemes:
     BearerAuth:
@@ -250,6 +252,88 @@ components:
         occurrenceDate: { type: string, format: date, description: 'Tanggal kejadian (`YYYY-MM-DD`)' }
         revision: { type: string, description: Hash revisi rekomendasi; jadwalkan ulang notifikasi lokal setiap kali nilai ini berubah }
         recommendation: { $ref: '#/components/schemas/Recommendation' }
+    MeetupRecommendation:
+      type: object
+      nullable: true
+      description: Ringkasan rekomendasi jam berangkat anggota grup (tanpa URL navigasi pribadi agar koordinat asal tidak bocor ke anggota lain).
+      properties:
+        arrivalAt: { type: string, format: date-time }
+        departAt: { type: string, format: date-time }
+        prepareAt: { type: string, format: date-time }
+        preparationMinutes: { type: integer }
+        routeMinutes: { type: integer }
+        weatherMinutes: { type: integer }
+        bufferMinutes: { type: number }
+        totalMinutes: { type: number }
+        rainProbability: { type: number, nullable: true }
+        mode: { type: string, enum: [walk, motorcycle, car] }
+        estimate: { type: string, nullable: true }
+        source: { type: object, nullable: true }
+    MeetupMember:
+      type: object
+      description: Anggota acara Berangkat Bareng setelah disanitasi privasinya sesuai pengguna yang melihat.
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string, maxLength: 40 }
+        isHost: { type: boolean }
+        isMe: { type: boolean }
+        isGuest: { type: boolean, description: '`true` bila peserta manual tanpa akun yang ditambahkan host' }
+        mode: { type: string, enum: [walk, motorcycle, car] }
+        status: { type: string, enum: [planned, departed, arrived] }
+        hideOrigin: { type: boolean, description: 'Preferensi privasi asal (default `true` untuk anggota berakun)' }
+        originHidden: { type: boolean, description: '`true` bila label asal disembunyikan untuk penampil saat ini' }
+        originLabel: { type: string, nullable: true, description: 'Label tempat asal (null bila `originHidden: true`)' }
+        origin:
+          allOf: [{ $ref: '#/components/schemas/Point' }]
+          description: 'Koordinat asal lengkap; hanya dikembalikan untuk diri sendiri atau tamu manual saat dilihat host.'
+        scheduleId: { type: string, format: uuid, nullable: true, description: 'ID jadwal sekali jalan tertaut (hanya dikembalikan saat `isMe: true`)' }
+        preparationMinutes: { type: integer, description: 'Waktu bersiap dalam menit (hanya dikembalikan saat `isMe: true`)' }
+        recommendation: { $ref: '#/components/schemas/MeetupRecommendation' }
+        recommendationError:
+          type: object
+          nullable: true
+          properties:
+            code: { type: string }
+            message: { type: string }
+    MeetupSummary:
+      type: object
+      description: Ringkasan acara Berangkat Bareng untuk daftar di tab Jadwal.
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: K7M4XP }
+        title: { type: string, maxLength: 80 }
+        destination: { $ref: '#/components/schemas/Point' }
+        date: { type: string, format: date }
+        arrivalTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        isHost: { type: boolean }
+        myMemberId: { type: string, format: uuid }
+        myScheduleId: { type: string, format: uuid, nullable: true }
+        myStatus: { type: string, enum: [planned, departed, arrived] }
+        myMode: { type: string, enum: [walk, motorcycle, car] }
+        memberCount: { type: integer }
+        maxMembers: { type: integer, example: 10 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MeetupDetail:
+      type: object
+      description: Detail acara Berangkat Bareng beserta daftar peserta terurut dari jam berangkat paling awal.
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: K7M4XP }
+        title: { type: string, maxLength: 80 }
+        destination: { $ref: '#/components/schemas/Point' }
+        date: { type: string, format: date }
+        arrivalTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        isHost: { type: boolean }
+        myMemberId: { type: string, format: uuid, nullable: true }
+        myScheduleId: { type: string, format: uuid, nullable: true }
+        memberCount: { type: integer }
+        maxMembers: { type: integer, example: 10 }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/MeetupMember' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     Error:
       type: object
       description: Format standar respons kesalahan pada seluruh endpoint.
@@ -866,6 +950,284 @@ paths:
                   items: { type: array, items: { $ref: '#/components/schemas/HistoryItem' } }
         '401':
           description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/meetups:
+    get:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Daftar acara Berangkat Bareng aktif milik pengguna
+      description: Mengembalikan daftar acara aktif tempat pengguna menjadi host atau anggota aktif, lengkap dengan `myMemberId` dan `myScheduleId` untuk menautkan ke tab Jadwal.
+      responses:
+        '200':
+          description: Daftar acara Berangkat Bareng aktif
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/MeetupSummary' } }
+        '401':
+          description: Access token Bearer tidak ada atau tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Buat acara Berangkat Bareng baru
+      description: Membuat acara baru dengan kode gabung 6 karakter, mendaftarkan pembuat sebagai host sekaligus peserta pertama, dan otomatis membuatkan jadwal sekali jalan tertaut di `/api/v1/schedules`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, destination, date, arrivalTime, displayName, origin, mode]
+              properties:
+                title: { type: string, maxLength: 80, example: Kumpul di Braga }
+                destination: { $ref: '#/components/schemas/Point' }
+                date: { type: string, format: date, example: '2026-12-25' }
+                arrivalTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', example: '19:00' }
+                displayName: { type: string, maxLength: 40, example: Andi }
+                origin: { $ref: '#/components/schemas/Point' }
+                mode: { type: string, enum: [walk, motorcycle, car] }
+                hideOrigin: { type: boolean, default: true }
+                preparationMinutes: { type: integer, minimum: 0, maximum: 120, default: 0 }
+      responses:
+        '201':
+          description: Acara berhasil dibuat beserta detail dan rekomendasi awal host
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeetupDetail' }
+        '400':
+          description: Input acara atau anggota tidak valid (`INVALID_MEETUP`, `INVALID_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Access token Bearer tidak valid (`UNAUTHORIZED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/meetups/join:
+    post:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Gabung ke acara Berangkat Bareng lewat kode 6 karakter
+      description: Mendaftarkan pengguna ke acara aktif berdasarkan kode gabung (maksimal 10 anggota aktif per acara) dan otomatis membuat jadwal sekali jalan tertaut milik pengguna.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, displayName, origin, mode]
+              properties:
+                code: { type: string, example: K7M4XP }
+                displayName: { type: string, maxLength: 40, example: Budi }
+                origin: { $ref: '#/components/schemas/Point' }
+                mode: { type: string, enum: [walk, motorcycle, car] }
+                hideOrigin: { type: boolean, default: true }
+                preparationMinutes: { type: integer, minimum: 0, maximum: 120, default: 0 }
+      responses:
+        '201':
+          description: Berhasil bergabung dan mengembalikan detail papan Berangkat Bareng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeetupDetail' }
+        '400':
+          description: Kode atau data keberangkatan tidak valid (`INVALID_CODE`, `INVALID_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Acara dengan kode tersebut tidak ditemukan (`MEETUP_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Sudah bergabung (`ALREADY_JOINED`) atau grup penuh (`MEETUP_FULL`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/meetups/{id}:
+    get:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Detail acara dan papan jam berangkat seluruh peserta
+      description: Mengembalikan detail acara beserta daftar peserta aktif terurut dari jam berangkat paling awal. Privasi lokasi asal disanitasi per penampil. Jika perhitungan rute 1 peserta gagal, peserta lain tetap ditampilkan.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Detail acara Berangkat Bareng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeetupDetail' }
+        '404':
+          description: Acara tidak ditemukan atau pengguna bukan anggota (`MEETUP_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Ubah detail acara Berangkat Bareng (khusus host)
+      description: Mengubah judul, titik temu, tanggal, atau jam kumpul acara. Seluruh jadwal sekali jalan tertaut milik anggota berakun ikut diperbarui otomatis.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, destination, date, arrivalTime]
+              properties:
+                title: { type: string, maxLength: 80 }
+                destination: { $ref: '#/components/schemas/Point' }
+                date: { type: string, format: date }
+                arrivalTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+      responses:
+        '200':
+          description: Detail acara terbaru setelah diperbarui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeetupDetail' }
+        '403':
+          description: Bukan host acara (`FORBIDDEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Acara tidak ditemukan (`MEETUP_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Batalkan acara Berangkat Bareng (khusus host)
+      description: Menonaktifkan acara beserta seluruh jadwal sekali jalan tertaut milik anggota.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: Acara berhasil dibatalkan
+        '403':
+          description: Bukan host acara (`FORBIDDEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Acara tidak ditemukan (`MEETUP_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/meetups/{id}/guests:
+    post:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Tambah teman manual tanpa akun (khusus host)
+      description: Menambahkan peserta manual (tamu) ke grup agar jam berangkatnya ikut dihitung dan dapat dibagikan ke chat. Tunduk pada batas maksimal 10 peserta aktif per acara.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName, origin, mode]
+              properties:
+                displayName: { type: string, maxLength: 40, example: Sari }
+                origin: { $ref: '#/components/schemas/Point' }
+                mode: { type: string, enum: [walk, motorcycle, car] }
+                hideOrigin: { type: boolean, default: false }
+      responses:
+        '201':
+          description: Peserta manual berhasil ditambahkan lengkap dengan rekomendasi jam berangkatnya
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeetupMember' }
+        '403':
+          description: Bukan host acara (`FORBIDDEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Jumlah peserta sudah mencapai batas maksimal 10 orang (`MEETUP_FULL`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/meetups/{id}/members/{memberId}:
+    patch:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Ubah data keberangkatan, privasi asal, atau status anggota
+      description: Anggota berakun dapat mengubah data dirinya sendiri (dan jadwal tertautnya ikut diperbarui jika asal/moda/persiapan berubah). Host dapat mengubah data peserta manual (tamu).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: memberId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string, maxLength: 40 }
+                origin: { $ref: '#/components/schemas/Point' }
+                mode: { type: string, enum: [walk, motorcycle, car] }
+                hideOrigin: { type: boolean }
+                preparationMinutes: { type: integer, minimum: 0, maximum: 120 }
+                status: { type: string, enum: [planned, departed, arrived] }
+      responses:
+        '200':
+          description: Data anggota terbaru beserta rekomendasi jam berangkat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeetupMember' }
+        '400':
+          description: Payload tidak valid atau kosong (`INVALID_MEMBER`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Tidak berwenang mengubah anggota ini (`FORBIDDEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Acara atau anggota tidak ditemukan (`MEETUP_NOT_FOUND`, `MEMBER_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Berangkat Bareng]
+      security: [{ BearerAuth: [] }]
+      summary: Keluar dari grup atau hapus peserta
+      description: Anggota berakun dapat keluar dari grup (jadwal tertautnya dinonaktifkan). Host dapat menghapus peserta manual atau mengeluarkan anggota lain. Host tidak dapat keluar sendiri (gunakan `DELETE /api/v1/meetups/{id}`).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: memberId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: Anggota berhasil dihapus / keluar dari grup
+        '400':
+          description: Host mencoba mengeluarkan dirinya sendiri (`HOST_CANNOT_LEAVE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Tidak berwenang menghapus anggota ini (`FORBIDDEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Acara atau anggota tidak ditemukan (`MEETUP_NOT_FOUND`, `MEMBER_NOT_FOUND`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

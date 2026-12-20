@@ -7,6 +7,7 @@ import { createIdentityContext } from './contexts/identity/index.js';
 import { createSchedulesContext } from './contexts/schedules/index.js';
 import { createHistoryContext } from './contexts/history/index.js';
 import { createDepartureContext } from './contexts/departure/index.js';
+import { createMeetupsContext } from './contexts/meetups/index.js';
 import { externalAdapters } from './contexts/external-data/index.js';
 import { HttpError, now } from './shared.js';
 
@@ -26,6 +27,9 @@ export function createApp({ db, cfg, fetchImpl = fetch }) {
   departure = createDepartureContext(db, cfg, {
     schedules, history, external, requireUser: identity.requireUser, requirePartner: identity.requirePartner
   });
+  const meetups = createMeetupsContext(db, cfg, {
+    schedules, departure, history, requireUser: identity.requireUser
+  });
 
   const specPath = fileURLToPath(new URL('../openapi.yaml', import.meta.url));
   const spec = YAML.parse(readFileSync(specPath, 'utf8'));
@@ -43,6 +47,7 @@ export function createApp({ db, cfg, fetchImpl = fetch }) {
   app.use('/api/v1/recommendations', departure.previewRouter);
   app.use('/api/v1/recommendations', history.feedbackRouter);
   app.use('/api/v1/history', history.historyRouter);
+  app.use('/api/v1/meetups', meetups.router);
 
   app.use((_req, _res, next) => next(new HttpError(404, 'NOT_FOUND', 'Endpoint not found')));
   app.use((error, _req, res, _next) => {
