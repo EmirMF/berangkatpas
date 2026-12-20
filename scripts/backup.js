@@ -7,6 +7,7 @@ const target = resolve(process.argv[2] || `./data/berangkatpas-backup-${new Date
 mkdirSync(dirname(target), { recursive: true });
 const db = new DatabaseSync(source);
 try {
+  db.exec('PRAGMA busy_timeout=5000;');
   db.prepare('VACUUM INTO ?').run(target);
   console.log(target);
 } finally { db.close(); }
