@@ -28,6 +28,15 @@ const FRIENDLY = {
   OUT_OF_AREA: 'Lokasi berada di luar area layanan (Bandung).',
   FEEDBACK_EXISTS: 'Kedatanganmu untuk perjalanan ini sudah dicatat.',
   INVALID_OCCURRENCE: 'Tanggal ini bukan jadwal aktif.',
+  MEETUP_NOT_FOUND: 'Acara Berangkat Bareng tidak ditemukan atau sudah dibatalkan.',
+  MEMBER_NOT_FOUND: 'Peserta tidak ditemukan. Segarkan papan grup lalu coba lagi.',
+  MEETUP_FULL: 'Grup sudah penuh (maksimal 10 peserta).',
+  ALREADY_JOINED: 'Kamu sudah tergabung di acara ini.',
+  FORBIDDEN: 'Hanya pembuat acara atau pemilik data yang dapat melakukan aksi ini.',
+  HOST_CANNOT_LEAVE: 'Pembuat acara tidak bisa keluar sendiri. Gunakan Batalkan acara.',
+  INVALID_CODE: 'Kode gabung harus 6 karakter.',
+  INVALID_MEETUP: 'Data acara belum valid. Periksa nama, titik temu, tanggal, dan jam kumpul.',
+  INVALID_MEMBER: 'Data keberangkatan belum valid. Periksa nama, titik asal, dan moda.',
 };
 
 export function friendlyMessage(error) {
@@ -209,6 +218,23 @@ export function createApi({
     planCulinaryTrip: (payload) => partner('/api/v1/integration/culinary/plan', { method: 'POST', body: payload }),
     getAreaContext: ({ lat, lng, radius = 500, mode } = {}) =>
       partner(`/api/v1/integration/area-context${toQuery({ lat, lng, radius, mode })}`),
+    listMeetups: async () => (await request('/api/v1/meetups')).items,
+    createMeetup: (payload) => request('/api/v1/meetups', { method: 'POST', body: payload }),
+    getMeetup: (id) => request(`/api/v1/meetups/${encodeURIComponent(id)}`),
+    updateMeetup: (id, payload) => request(`/api/v1/meetups/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+    deleteMeetup: (id) => request(`/api/v1/meetups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    joinMeetup: (payload) => request('/api/v1/meetups/join', { method: 'POST', body: payload }),
+    addMeetupGuest: (meetupId, payload) =>
+      request(`/api/v1/meetups/${encodeURIComponent(meetupId)}/guests`, { method: 'POST', body: payload }),
+    updateMeetupMember: (meetupId, memberId, payload) =>
+      request(`/api/v1/meetups/${encodeURIComponent(meetupId)}/members/${encodeURIComponent(memberId)}`, {
+        method: 'PATCH',
+        body: payload,
+      }),
+    removeMeetupMember: (meetupId, memberId) =>
+      request(`/api/v1/meetups/${encodeURIComponent(meetupId)}/members/${encodeURIComponent(memberId)}`, {
+        method: 'DELETE',
+      }),
   };
 }
 

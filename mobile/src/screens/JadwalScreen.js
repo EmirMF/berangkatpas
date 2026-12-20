@@ -9,9 +9,14 @@ import Banner from '../components/Banner';
 import StateView from '../components/StateView';
 import ScreenHeader from '../components/ScreenHeader';
 import HeroCard from '../components/HeroCard';
+import BarengStrip from '../components/BarengStrip';
+import GabungBarengSheet from '../components/GabungBarengSheet';
+import ArrivalToast from '../components/ArrivalToast';
+import useAutoArrival from '../hooks/useAutoArrival';
+import { ARRIVAL_UNDO_SECONDS, clampArrival } from '../utils/arrival';
 import { shortTitle } from '../utils/label';
 import Wash from '../components/Wash';
-import { modeTone, primaryShadow } from '../theme/effects';
+import { modeTone } from '../theme/effects';
 import { api, friendlyMessage } from '../services/ApiService';
 import { syncReminders, scheduleArrivalPrompt, cancelNotification } from '../services/notificationSync';
 import { getTrip, saveTrip, clearTrip, addPending, getPending } from '../services/tripStore';
@@ -38,11 +43,15 @@ export default function JadwalScreen({ navigation }) {
   const [trip, setTrip] = useState(null);
   const [tripBusy, setTripBusy] = useState(false);
   const [tripError, setTripError] = useState('');
+  const [meetups, setMeetups] = useState([]);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [focused, setFocused] = useState(true);
+  const [auto, setAuto] = useState(null);
+  const [dismissedKey, setDismissedKey] = useState('');
 
   const { c, s } = useStyles((c) => ({
     screen: { flex: 1, backgroundColor: c.bg },
     content: { padding: 20, paddingTop: 32, paddingBottom: TAB_SPACE + 24, gap: 20 },
-    add: { width: 52, height: 52, borderRadius: 26, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', ...primaryShadow },
     heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
     heroLabel: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: c.onPrimary },
     heroTime: { fontSize: 72, lineHeight: 72, fontWeight: '800', letterSpacing: -2, marginTop: 16, color: c.onPrimary },
@@ -68,6 +77,8 @@ export default function JadwalScreen({ navigation }) {
     stale: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.accent },
     staleText: { fontSize: 12, lineHeight: 16, color: c.inkMuted },
+    badge: { fontSize: 10, lineHeight: 14, fontWeight: '800', color: c.secondaryText, backgroundColor: c.secondaryTint, paddingHorizontal: 8, paddingVertical: 1, borderRadius: 8, overflow: 'hidden' },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   }));
 
   useEffect(() => {
@@ -95,6 +106,20 @@ export default function JadwalScreen({ navigation }) {
     }
     return out;
   }, []);
+
+  const loadMeetups = useCallback(async () => {
+    try {
+      const items = await api.listMeetups();
+      setMeetups(Array.isArray(items) ? items : []);
+    } catch {
+      setMeetups([]);
+    }
+  }, []);
+
+  const meetupByScheduleId = useMemo(
+    () => new Map(meetups.filter((m) => m.myScheduleId).map((m) => [m.myScheduleId, m])),
+    [meetups]
+  );
 
   const loadTrip = useCallback(async () => {
     const saved = await getTrip();
@@ -132,6 +157,7 @@ export default function JadwalScreen({ navigation }) {
     setSavedAt(null);
     setLoading(false);
     setRefreshing(false);
+    loadMeetups();
     try {
       const raw = await api.getManifest(7);
       const m = raw && Array.isArray(raw.items) ? { items: raw.items, errors: raw.errors || [] } : { items: [], errors: [] };
@@ -162,12 +188,14 @@ export default function JadwalScreen({ navigation }) {
     } catch (error) {
       setSyncNote(friendlyMessage(error));
     }
-  }, [fetchRecent]);
+  }, [fetchRecent, loadMeetups]);
 
   useFocusEffect(
     useCallback(() => {
+      setFocused(true);
       load();
       loadTrip();
+      return () => setFocused(false);
     }, [load, loadTrip])
   );
 
@@ -203,7 +231,7 @@ export default function JadwalScreen({ navigation }) {
     const next = nextFor(schedule.id);
     const date = next ? next.occurrenceDate : nextOccurrence(schedule);
     if (!date) return;
-    navigation.navigate('Detail', { scheduleId: schedule.id, date, title: schedule.title, schedule });
+    navigation.navigate('Detail', { scheduleId: schedule.id, date, title: schedule.title, schedule, meetup: meetupByScheduleId.get(schedule.id) || null });
   };
 
   const { hero, others } = useMemo(() => {
@@ -258,16 +286,20 @@ export default function JadwalScreen({ navigation }) {
     await saveTrip(t);
     setTrip(t);
     setTripBusy(false);
+    const linked = meetupByScheduleId.get(sc.id);
+    if (linked) api.updateMeetupMember(linked.id, linked.myMemberId, { status: 'departed' }).catch(() => {});
   };
 
-  const finishTrip = async (sc, next) => {
+  const finishTrip = async (sc, next, arrivedAtOverride) => {
     if (!trip) return;
     setTripBusy(true);
     setTripError('');
     try {
       const rec = await api.getRecommendation(sc.id, trip.date);
-      const arrivedAt = toIsoWithOffset(new Date());
+      const arrivedAt = toIsoWithOffset(arrivedAtOverride || new Date());
       const res = await api.sendFeedback(rec.id, arrivedAt);
+      const linked = meetupByScheduleId.get(sc.id);
+      if (linked) api.updateMeetupMember(linked.id, linked.myMemberId, { status: 'arrived' }).catch(() => {});
       await cancelNotification(trip.notifId);
       await clearTrip();
       setExtra((prev) => prev.filter((e) => !(e.scheduleId === sc.id && e.occurrenceDate === trip.date)));
@@ -297,6 +329,40 @@ export default function JadwalScreen({ navigation }) {
     } finally {
       setTripBusy(false);
     }
+  };
+
+  const tripKey = trip ? `${trip.scheduleId}|${trip.date}` : '';
+  const tripSchedule = trip ? schedById(trip.scheduleId) : null;
+
+  useAutoArrival({
+    enabled: Boolean(trip && tripSchedule && focused && !auto && !tripBusy && dismissedKey !== tripKey),
+    destination: tripSchedule ? tripSchedule.destination : null,
+    onArrive: ({ detectedAt }) => {
+      const at = clampArrival(detectedAt, trip.startedAt);
+      if (at) setAuto({ key: tripKey, scheduleId: trip.scheduleId, arrivedAt: at, left: ARRIVAL_UNDO_SECONDS });
+    },
+  });
+
+  useEffect(() => {
+    if (!auto) return undefined;
+    if (!trip || tripKey !== auto.key) {
+      setAuto(null);
+      return undefined;
+    }
+    if (auto.left <= 0) {
+      const sc = schedById(auto.scheduleId);
+      const next = sc ? nextFor(sc.id) : null;
+      setAuto(null);
+      if (sc && next) finishTrip(sc, next, auto.arrivedAt);
+      return undefined;
+    }
+    const id = setTimeout(() => setAuto((a) => (a ? { ...a, left: a.left - 1 } : a)), 1000);
+    return () => clearTimeout(id);
+  }, [auto, trip]);
+
+  const undoAuto = () => {
+    if (auto) setDismissedKey(auto.key);
+    setAuto(null);
   };
 
   const openMap = (sc, next) => {
@@ -391,7 +457,10 @@ export default function JadwalScreen({ navigation }) {
           <Icon name={MODE_ICON[sc.mode]} size={26} color={tone.fg} />
         </View>
         <View style={s.rowBody}>
-          <Text style={s.rowTitle} numberOfLines={1}>{shortTitle(sc.title) || 'Perjalanan'}</Text>
+          <View style={s.titleRow}>
+            <Text style={[s.rowTitle, { flexShrink: 1 }]} numberOfLines={1}>{shortTitle(sc.title) || 'Perjalanan'}</Text>
+            {meetupByScheduleId.has(sc.id) ? <Text style={s.badge}>Bareng</Text> : null}
+          </View>
           <Text style={s.rowMeta} numberOfLines={1}>
             {trip && trip.scheduleId === sc.id ? `Dalam perjalanan · tiba ${sc.arrivalTime}` : `${sc.weekdays ? weekdaysLabel(sc.weekdays) : formatDate(sc.date)} · tiba ${sc.arrivalTime}`}
           </Text>
@@ -420,10 +489,13 @@ export default function JadwalScreen({ navigation }) {
     );
   };
 
-  const addButton = (
-    <Pressable style={s.add} accessibilityRole="button" accessibilityLabel="Tambah jadwal" onPress={() => navigation.navigate('FormJadwal', {})}>
-      <Icon name="add" size={24} color={c.onPrimary} />
-    </Pressable>
+  const barengStrip = (
+    <BarengStrip
+      meetups={meetups}
+      onCreate={() => navigation.navigate('FormBareng', {})}
+      onJoin={() => setJoinOpen(true)}
+      onOpen={(m) => navigation.navigate('BarengDetail', { meetupId: m.id, title: m.title })}
+    />
   );
 
   const showBlockingState = loading || (error && schedules.length === 0) || (!loading && !error && schedules.length === 0);
@@ -433,7 +505,8 @@ export default function JadwalScreen({ navigation }) {
       <Wash />
       {showBlockingState ? (
         <View style={{ flex: 1, padding: 20, paddingTop: 32 }}>
-          <ScreenHeader caption={longDate(now)} title="Jadwal" right={addButton} />
+          <ScreenHeader caption={longDate(now)} title="Jadwal" />
+          {!loading && !error ? <View style={{ marginTop: 20 }}>{barengStrip}</View> : null}
           <StateView
             loading={loading}
             error={error}
@@ -451,7 +524,7 @@ export default function JadwalScreen({ navigation }) {
           contentContainerStyle={s.content}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}
         >
-          <ScreenHeader caption={longDate(now)} title="Jadwal" right={addButton} />
+          <ScreenHeader caption={longDate(now)} title="Jadwal" />
           {offline ? (
             <Banner
               tone="danger"
@@ -469,6 +542,7 @@ export default function JadwalScreen({ navigation }) {
           ) : null}
           {syncNote ? <Banner text={syncNote} /> : null}
           {renderHero()}
+          {barengStrip}
           {others.length ? (
             <Card flush>
               <Text style={s.sectionTitle}>{hero ? 'Jadwal lainnya' : 'Semua jadwal'}</Text>
@@ -477,6 +551,18 @@ export default function JadwalScreen({ navigation }) {
           ) : null}
         </ScrollView>
       )}
+      {auto ? (
+        <ArrivalToast place={tripSchedule && tripSchedule.destination ? tripSchedule.destination.label : ''} seconds={auto.left} onUndo={undoAuto} />
+      ) : null}
+      <GabungBarengSheet
+        visible={joinOpen}
+        onClose={() => setJoinOpen(false)}
+        onJoined={(res) => {
+          setJoinOpen(false);
+          loadMeetups();
+          navigation.navigate('BarengDetail', { meetupId: res.id, title: res.title });
+        }}
+      />
     </SafeAreaView>
   );
 }

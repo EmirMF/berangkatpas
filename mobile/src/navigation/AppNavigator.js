@@ -6,6 +6,8 @@ import { useAuth } from '../context/AuthContext';
 import LoginScreen from '../screens/LoginScreen';
 import JadwalScreen from '../screens/JadwalScreen';
 import FormJadwalScreen from '../screens/FormJadwalScreen';
+import FormBarengScreen from '../screens/FormBarengScreen';
+import BarengDetailScreen from '../screens/BarengDetailScreen';
 import DetailScreen from '../screens/DetailScreen';
 import MapScreen from '../screens/MapScreen';
 import TibaScreen from '../screens/TibaScreen';
@@ -56,6 +58,8 @@ export default function AppNavigator() {
           <>
             <Stack.Screen name="Tabs" component={Tabs} />
             <Stack.Screen name="FormJadwal" component={FormJadwalScreen} />
+            <Stack.Screen name="FormBareng" component={FormBarengScreen} />
+            <Stack.Screen name="BarengDetail" component={BarengDetailScreen} />
             <Stack.Screen name="Detail" component={DetailScreen} />
             <Stack.Screen name="KulinerDetail" component={KulinerDetailScreen} />
             <Stack.Screen name="KulinerRencana" component={KulinerRencanaScreen} />

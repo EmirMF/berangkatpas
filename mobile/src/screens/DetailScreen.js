@@ -26,6 +26,7 @@ const MODE_ICON = { walk: 'directions-walk', motorcycle: 'two-wheeler', car: 'di
 
 export default function DetailScreen({ navigation, route }) {
   const { scheduleId, date, title, schedule } = route.params;
+  const meetup = route.params.meetup || null;
   const [rec, setRec] = useState(null);
   const [options, setOptions] = useState(null);
   const [optionsError, setOptionsError] = useState('');
@@ -298,6 +299,24 @@ export default function DetailScreen({ navigation, route }) {
               ) : null}
             </View>
 
+            {meetup ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Lihat papan grup berangkat bareng"
+                onPress={() => navigation.navigate('BarengDetail', { meetupId: meetup.id, title: meetup.title })}
+                style={s.culinear}
+              >
+                <View style={[s.culinearTile, { backgroundColor: c.secondaryTint }]}>
+                  <Icon name="groups" size={18} color={c.secondaryText} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.culinearCap}>{`BERANGKAT BARENG · KODE ${meetup.code}`}</Text>
+                  <Text style={s.culinearName} numberOfLines={1}>{`${meetup.memberCount} peserta · Lihat papan grup`}</Text>
+                </View>
+                <Icon name="chevron-right" size={22} color={c.inkMuted} />
+              </Pressable>
+            ) : null}
+
             {culinear ? (
               <Pressable
                 accessibilityRole="button"
@@ -330,6 +349,8 @@ export default function DetailScreen({ navigation, route }) {
 
             {locked ? <Banner tone="info" icon="info-outline" text="Perjalanan sedang berjalan. Selesaikan dulu untuk mengubah atau menghapus jadwal ini." /> : null}
 
+            {meetup ? <Banner tone="info" icon="groups" text="Jadwal ini bagian dari acara Berangkat Bareng. Ubah atau keluar lewat papan grup." /> : null}
+
             <View style={s.actions}>
               <View style={s.flex}>
                 <Button
@@ -337,12 +358,12 @@ export default function DetailScreen({ navigation, route }) {
                   icon="edit"
                   variant="outline"
                   size="md"
-                  disabled={!schedule || busy || locked}
+                  disabled={!schedule || busy || locked || Boolean(meetup)}
                   onPress={() => navigation.navigate('FormJadwal', { schedule })}
                 />
               </View>
               <View style={s.flex}>
-                <Button title="Hapus" icon="delete-outline" variant="danger" size="md" disabled={busy || locked} onPress={remove} />
+                <Button title="Hapus" icon="delete-outline" variant="danger" size="md" disabled={busy || locked || Boolean(meetup)} onPress={remove} />
               </View>
             </View>
 

@@ -44,10 +44,10 @@ function texts(node, out = []) {
   return out;
 }
 
-async function mount(navigation = { navigate: jest.fn(), goBack: jest.fn() }) {
+async function mount(navigation = { navigate: jest.fn(), goBack: jest.fn() }, extra = {}) {
   let t;
   await act(async () => {
-    t = renderer.create(<DetailScreen navigation={navigation} route={{ params: { scheduleId: 's1', date: '2026-12-10', title: schedule.title, schedule } }} />);
+    t = renderer.create(<DetailScreen navigation={navigation} route={{ params: { scheduleId: 's1', date: '2026-12-10', title: schedule.title, schedule, ...extra } }} />);
   });
   await act(async () => {});
   return t;
@@ -93,6 +93,47 @@ describe('DetailScreen: tujuan ada di CuliNear', () => {
     const out = texts(t.toJSON()).join(' ');
     expect(out).toContain('Jalan');
     expect(out).not.toContain('Jalan kaki');
+    act(() => t.unmount());
+  });
+});
+
+describe('DetailScreen: jadwal tertaut Berangkat Bareng', () => {
+  const meetup = { id: 'm1', code: 'K7M4XP', title: 'Kumpul di Braga', memberCount: 3 };
+  const textOf = (inst) => (inst.children || []).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+  const buttonByText = (t, label) =>
+    t.root
+      .findAll((n) => n.props && n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function' && textOf(n) === label)
+      .sort((a, b) => textOf(a).length - textOf(b).length)[0];
+
+  test('menampilkan kartu papan grup dan membuka BarengDetail', async () => {
+    api.listCulinaryPlaces.mockResolvedValue({ items: [] });
+    const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+    const t = await mount(navigation, { meetup });
+    const out = texts(t.toJSON()).join('');
+    expect(out).toContain('BERANGKAT BARENG · KODE K7M4XP');
+    expect(out).toContain('3 peserta · Lihat papan grup');
+    act(() => t.root.findByProps({ accessibilityLabel: 'Lihat papan grup berangkat bareng' }).props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('BarengDetail', { meetupId: 'm1', title: 'Kumpul di Braga' });
+    act(() => t.unmount());
+  });
+
+  test('Ubah dan Hapus dikunci supaya jadwal tidak keluar dari acara', async () => {
+    api.listCulinaryPlaces.mockResolvedValue({ items: [] });
+    const t = await mount(undefined, { meetup });
+    expect(texts(t.toJSON()).join('')).toContain('Jadwal ini bagian dari acara Berangkat Bareng');
+    expect(buttonByText(t, 'Ubah').props.accessibilityState.disabled).toBe(true);
+    expect(buttonByText(t, 'Hapus').props.accessibilityState.disabled).toBe(true);
+    act(() => t.unmount());
+  });
+
+  test('jadwal biasa tidak menampilkan kartu grup dan tidak dikunci', async () => {
+    api.listCulinaryPlaces.mockResolvedValue({ items: [] });
+    const t = await mount();
+    const out = texts(t.toJSON()).join('');
+    expect(out).not.toContain('BERANGKAT BARENG');
+    expect(out).not.toContain('Jadwal ini bagian dari acara');
+    expect(buttonByText(t, 'Ubah').props.accessibilityState.disabled).toBe(false);
+    expect(buttonByText(t, 'Hapus').props.accessibilityState.disabled).toBe(false);
     act(() => t.unmount());
   });
 });

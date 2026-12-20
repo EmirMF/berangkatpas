@@ -214,4 +214,34 @@ describe('KulinerRencanaScreen', () => {
     expect(api.planCulinaryTrip).not.toHaveBeenCalled();
     expect(t.root.findAllByProps({ title: 'Jadwalkan perjalanan' })[0].props.disabled).toBe(true);
   });
+
+  test('Ajak berangkat bareng membawa tempat, jam, moda, dan lokasi awal ke FormBareng', async () => {
+    api.planCulinaryTrip.mockResolvedValue(plan);
+    const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+    const t = await mount({}, navigation);
+    const btn = t.root.findAllByProps({ title: 'Ajak berangkat bareng' })[0];
+    expect(btn.props.disabled).toBe(false);
+    act(() => btn.props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('FormBareng', {
+      prefill: expect.objectContaining({
+        title: 'Makan di Warung Bu Imas',
+        date: '2026-12-10',
+        arrivalTime: '12:00',
+        mode: 'walk',
+        origin,
+        destination: expect.objectContaining({ lat: -6.89, lng: 107.61 }),
+      }),
+    });
+    expect(api.createSchedule).not.toHaveBeenCalled();
+  });
+
+  test('Ajak berangkat bareng nonaktif tanpa lokasi awal', async () => {
+    api.planCulinaryTrip.mockResolvedValue(plan);
+    const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+    const t = await mount({ origin: null }, navigation);
+    const btn = t.root.findAllByProps({ title: 'Ajak berangkat bareng' })[0];
+    expect(btn.props.disabled).toBe(true);
+    act(() => btn.props.onPress());
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
 });

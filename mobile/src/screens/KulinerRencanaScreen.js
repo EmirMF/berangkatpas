@@ -84,6 +84,20 @@ export default function KulinerRencanaScreen({ navigation, route }) {
     setArrival(slot.arrival);
   };
 
+  const goBareng = () => {
+    if (!origin || !clock || passed || !dest) return;
+    navigation.navigate('FormBareng', {
+      prefill: {
+        title: `Makan di ${place.nama}`.slice(0, 80),
+        destination: dest,
+        date,
+        arrivalTime: clock,
+        mode,
+        origin,
+      },
+    });
+  };
+
   const confirmSave = () => {
     if (!canSave || arrivalPassed(date, clock)) return;
     if (!closed) {
@@ -181,6 +195,13 @@ export default function KulinerRencanaScreen({ navigation, route }) {
         {saveError ? <Banner tone="danger" text={saveError} /> : null}
         {!origin ? <Text style={s.body}>Pilih lokasi awal dulu supaya jam berangkat bisa dihitung dan jadwal bisa disimpan.</Text> : null}
         <Button title={saving ? 'Menyimpan…' : 'Jadwalkan perjalanan'} icon="event" disabled={!canSave} onPress={confirmSave} />
+        <Button
+          title="Ajak berangkat bareng"
+          icon="groups"
+          variant="tint"
+          disabled={saving || !origin || !clock || passed || !dest}
+          onPress={goBareng}
+        />
       </ScrollView>
     </SafeAreaView>
   );
