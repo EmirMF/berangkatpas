@@ -2,7 +2,7 @@
 
 BerangkatPas menghitung kapan pengguna perlu berangkat agar tiba sesuai jadwal. Backend menerima jadwal sekali jalan atau berulang, mengambil estimasi rute dan prakiraan hujan, lalu menambahkan cadangan waktu pribadi yang dikalibrasi dari waktu tiba aktual. Aplikasi mobile memakai hasilnya untuk menampilkan rekomendasi dan menjadwalkan notifikasi lokal.
 
-**Status** — Microservice inti aktif di `https://tubesenamsks.stei.site` ([Swagger API](https://tubesenamsks.stei.site/api/docs/)) dan layanan integrasi Tugas 3 aktif di `https://berangkatpas-integration.vercel.app` ([Swagger Integrasi](https://berangkatpas-integration.vercel.app/api/docs/), kode di [`integration-service/`](integration-service/)) yang menggabungkan BerangkatPas + CuliNear + StepSafe. Panduan implementasi mobile berada di [`INTEGRATION_HANDOFF.md`](INTEGRATION_HANDOFF.md) dan kode mobile di [`mobile/`](mobile/).
+**Status** — Microservice inti aktif di `https://tubesenamsks.stei.site` ([Swagger API](https://tubesenamsks.stei.site/api/docs/)) dan layanan integrasi Tugas 3 aktif di `https://berangkatpas-integration.vercel.app` ([Swagger Integrasi](https://berangkatpas-integration.vercel.app/api/docs/), kode di [`integration-service/`](integration-service/)) yang menggabungkan BerangkatPas + CuliNear + StepSafe. Kode aplikasi mobile berada di [`mobile/`](mobile/) (panduan di [`mobile/README.md`](mobile/README.md)).
 
 ## Arsitektur
 
@@ -28,7 +28,7 @@ npm test
 npm start
 ```
 
-Dengan proses Node lokal, base URL adalah `http://localhost:3000`. Dengan Docker Compose, jalankan `docker compose up --build -d` dan gunakan `http://localhost:8080`. Health check ada di `/api/health`, Swagger UI di `/api/docs`, dan kontrak mentah di `/api/openapi.yaml` atau [`openapi.yaml`](openapi.yaml). Alur frontend dijelaskan di [`FRONTEND_HANDOFF.md`](FRONTEND_HANDOFF.md).
+Dengan proses Node lokal, base URL adalah `http://localhost:3000`. Dengan Docker Compose, jalankan `docker compose up --build -d` dan gunakan `http://localhost:8080`. Health check ada di `/api/health`, Swagger UI di `/api/docs`, dan kontrak mentah di `/api/openapi.yaml` atau [`openapi.yaml`](openapi.yaml).
 
 ## Daftar endpoint
 
@@ -135,7 +135,7 @@ Sesuai arsitektur target Tugas Besar TST × PWAM (Slide 11), layanan integrasi b
 | **CuliNear** (K02 The Deadliners) | `https://thedeadliners.stei.site/api` | `GET /api/health`, `/api/partner/tempat`, `/api/partner/tempat/{id}`, `/api/partner/hidangan`, `/api/partner/ulasan` | Header `X-API-Key` di `.env` server; 10 req/dtk per kunci (burst 20) | Timeout 8 dtk; cache 10–12 mnt + stale fallback + mock fallback saat offline/530 | `Data kuliner: CuliNear (K02 The Deadliners)` · Tiara Clianta Andiwi (18224078) & Salsabila Shofiyah (18224088) · `github.com/SalsabilaShofiyah/culinear` |
 | **StepSafe** (K01) | `https://stepsafe.stei.fun/api` | `GET /api/health`, `/api/walkability`, `/api/insights`, `/api/reports?status=verified` | Header `X-API-Key` di `.env` server; 10 req/dtk per IP (burst 20, balas 429) | Timeout 6 dtk; cache grid 12 mnt + stale fallback + mock fallback; info khusus saat `verified_report_count = 0` | `Walkability & trotoar: StepSafe (K01)` & `Cuaca & AQI: Open-Meteo` · Evan Nathanael Tanuri (18224019) & Satria Guna Darma (18224011) · `github.com/evantanuri/StepSafe` |
 
-Detail kontrak layanan integrasi ada di [`integration-service/openapi.yaml`](integration-service/openapi.yaml), panduan operasional & deployment di [`integration-service/README.txt`](integration-service/README.txt), dan panduan implementasi sisi React Native di [`INTEGRATION_HANDOFF.md`](INTEGRATION_HANDOFF.md).
+Detail kontrak layanan integrasi ada di [`integration-service/openapi.yaml`](integration-service/openapi.yaml) dan panduan operasional & deployment di [`integration-service/README.txt`](integration-service/README.txt).
 
 ## Pengujian
 

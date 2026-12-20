@@ -4,8 +4,6 @@ Aplikasi Android BerangkatPas (Expo SDK 58, React Native 0.88). Aplikasi menghit
 
 Gambaran proyek, kontrak API, dan layanan integrasi ada di [README utama](../README.md).
 
-Panduan fitur Berangkat Bareng (papan grup, kode gabung, privasi asal): [BERANGKAT_BARENG_FRONTEND_HANDOFF.md](../BERANGKAT_BARENG_FRONTEND_HANDOFF.md).
-
 ## Menjalankan
 
 Syarat: Node.js 24+ dan Expo Go atau emulator Android.
