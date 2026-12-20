@@ -48,11 +48,13 @@ test('version 1 records survive frontend-ready schema migration', () => {
     `);
     old.close();
     const upgraded = openDb(path);
-    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 3);
+    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 4);
     assert.equal(upgraded.prepare('SELECT id,title,origin_label FROM schedules WHERE id=?').get('s1').id, 's1');
     assert.equal(upgraded.prepare('SELECT preparation_minutes FROM schedules WHERE id=?').get('s1').preparation_minutes, 0);
     assert.equal(upgraded.prepare('SELECT id,revision,result_json FROM recommendations WHERE id=?').get('r1').id, 'r1');
     assert.equal(upgraded.prepare('SELECT buffer_after FROM feedback WHERE recommendation_id=?').get('r1').buffer_after, 11.25);
+    assert.ok(upgraded.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='meetups'").get());
+    assert.ok(upgraded.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='meetup_members'").get());
     upgraded.close();
   } finally {
     if (!resolve(dir).startsWith(resolve(tmpdir()) + sep)) throw new Error('Unsafe temp cleanup path');
